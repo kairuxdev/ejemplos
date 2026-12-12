@@ -1,0 +1,8 @@
+# Build artifacts
+target/
+*.apk
+*.aab
+*.ppm
+*.tmp
+*.log
+.DS_Store
