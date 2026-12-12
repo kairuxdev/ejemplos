@@ -1,6 +1,14 @@
 # kairux-ejemplos
 
 Ejemplos y banco de pruebas de Kairux, en su propio repositorio.
+
+> Para **ver** los ejemplos no hace falta descargarlos: se muestran en
+> la [página oficial](https://kairux.dev) tal como los renderiza el
+> propio Kairux (y el contador funciona ahí como demo interactiva).
+> Este repo es para quien quiera **modificarlos** o ejecutar su código
+> en local; para usar Kairux en tus propias apps basta instalar el CLI
+> (`cargo install --git https://github.com/kairuxdev/kairux-cli.git`)
+> y crear un proyecto con `kairux new`.
 Cada subdirectorio es un crate Cargo independiente que depende de la
 librería `kairux` por path (`../../kairux`): los repos viven como
 hermanos (`../kairux`, `../kairux-cli`, este `../kairux-ejemplos`).
@@ -14,7 +22,7 @@ hermanos (`../kairux`, `../kairux-cli`, este `../kairux-ejemplos`).
 | `pruebas/` | Contador mínimo generado con `kairux new`, usado como banco de pruebas local del CLI; no forma parte de los ejemplos mantenidos. |
 
 ```bash
-# Cada ejemplo se ejecuta desde su propio manifest
+# Desde la raíz de este repo, cada ejemplo se ejecuta con su manifest
 cargo run --manifest-path proyecto-ejemplo/Cargo.toml
 cargo run --manifest-path brasa-cine/Cargo.toml
 cargo run --release --manifest-path widget-gallery/Cargo.toml
