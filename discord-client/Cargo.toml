@@ -1,0 +1,12 @@
+[package]
+name = "discord-client"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "discord-client"
+path = "lib/main.rs"
+
+[dependencies]
+kairux = { path = "../../kairux" }
