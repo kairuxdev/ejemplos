@@ -32,7 +32,9 @@ use kairux::material::{MaterialApp, MaterialTheme, Scaffold};
 use kairux::typography::{FontFamily, FontManager, TextStyle};
 use kairux::widgets::{
     Avatar, Badge, Breakpoints, BuildContext, Button, Column, ComponentVariant, ControlState,
-    Custom, ListTile, PointerPhase, Row, SizeClass, Text, VerticalScroll, Widget, WidgetKey,
+    Custom, ListTile, Navigator, OverlayEntry, OverlayId, OverlayKind, OverlayStack, OverlayView,
+    PointerPhase, Row, SizeClass, Text, TextField, TextFieldState, VerticalScroll, Widget,
+    WidgetKey, overlay_host,
 };
 use kairux::{
     ButtonId, Color, CustomPaint, Paint, PaintSink, Path, Point, Rect, ScrollId, View,
@@ -50,6 +52,21 @@ const ACCENT_ID: ButtonId = ButtonId(503);
 const FONT_ID: ButtonId = ButtonId(504);
 const SPACING_ID: ButtonId = ButtonId(505);
 const RADIUS_ID: ButtonId = ButtonId(506);
+const BACK_ID: ButtonId = ButtonId(507);
+const OVERLAY_BARRIER_ID: ButtonId = ButtonId(910);
+const MENU_EDIT_ID: ButtonId = ButtonId(920);
+const MENU_DELETE_ID: ButtonId = ButtonId(921);
+const MENU_CLOSE_ID: ButtonId = ButtonId(922);
+const EDIT_SAVE_ID: ButtonId = ButtonId(930);
+const EDIT_CANCEL_ID: ButtonId = ButtonId(931);
+const EDIT_FIELD_ID: ButtonId = ButtonId(932);
+const CHANNEL_MENU_ID: ButtonId = ButtonId(940);
+const CONFIRM_DELETE_ID: ButtonId = ButtonId(950);
+const CONFIRM_CANCEL_ID: ButtonId = ButtonId(951);
+const PROFILE_CLOSE_ID: ButtonId = ButtonId(960);
+const SNACK_CLOSE_ID: ButtonId = ButtonId(970);
+const MSG_MENU_BASE: u64 = 600;
+const MEMBER_BASE: u64 = 700;
 
 const ACCENTS: [Color; 4] = [
     Color(88, 101, 242), // blurple
@@ -223,6 +240,42 @@ fn demo_members() -> Vec<Member> {
     ]
 }
 
+/// Top-level screens of the 07D navigation stack. Servers
+/// and channels remain section state inside `Conversation`
+/// (independent nested selection, preserved across pushes).
+#[derive(Clone, Debug, PartialEq)]
+enum DiscordScreen {
+    Conversation,
+    Appearance,
+}
+
+/// Typed overlay payloads (Phase 07D). Message operations
+/// capture (server, channel, index) at open time.
+#[derive(Clone, Debug)]
+enum DiscordOverlay {
+    MessageMenu {
+        server: usize,
+        channel: usize,
+        index: usize,
+        anchor: (f32, f32, f32, f32),
+    },
+    EditMessage {
+        server: usize,
+        channel: usize,
+        index: usize,
+    },
+    ConfirmDelete {
+        server: usize,
+        channel: usize,
+        index: usize,
+    },
+    MemberProfile {
+        name: String,
+    },
+    ChannelMenu,
+    Snackbar(String),
+}
+
 struct ChatState {
     controller: TextEditingController,
     fonts: FontManager,
@@ -234,7 +287,11 @@ struct ChatState {
     gateway: LocalGateway,
     geometry: Option<TextGeometry>,
     drag_anchor: Option<usize>,
-    notice: Option<String>,
+    nav: Navigator<DiscordScreen>,
+    overlays: OverlayStack<DiscordOverlay>,
+    /// Mirror of the edit dialog's TextField content,
+    /// synced from its state each build (see build).
+    edit_draft: String,
 }
 
 impl ChatState {
@@ -250,12 +307,30 @@ impl ChatState {
             gateway: LocalGateway::new(),
             geometry: None,
             drag_anchor: None,
-            notice: None,
+            nav: Navigator::new(DiscordScreen::Conversation),
+            overlays: OverlayStack::new(),
+            edit_draft: String::new(),
         }
+    }
+
+    /// Replaces any current snackbar with a new one.
+    fn push_snackbar(&mut self, text: String) {
+        self.overlays
+            .retain(|entry| !matches!(entry.data, DiscordOverlay::Snackbar(_)));
+        self.overlays.push(OverlayEntry::new(
+            OverlayId(90),
+            OverlayKind::Snackbar,
+            DiscordOverlay::Snackbar(text),
+        ));
     }
 
     fn style(&self) -> TextStyle {
         TextStyle::new(16.0)
+    }
+
+    /// Shared close handler for overlay buttons that only pop.
+    fn pop_top_overlay(state: &mut ChatState) -> bool {
+        state.overlays.pop().is_some()
     }
 
     fn current_channel(&self) -> (usize, usize) {
@@ -551,9 +626,15 @@ fn channel_chip(theme: &MaterialTheme, channel: &Channel, index: usize, selected
 
 /// Message history entry built on `ListTile`: avatar leading,
 /// author/time title, wrapped content subtitle.
-fn message_item(theme: &MaterialTheme, message: &Message) -> View {
+fn message_item(theme: &MaterialTheme, message: &Message, index: usize) -> View {
     let initials: String = message.author.chars().take(2).collect();
     ListTile::new()
+        .trailing(
+            Button::new("...")
+                .id(ButtonId(MSG_MENU_BASE + index as u64))
+                .variant_with_theme(theme, ComponentVariant::Ghost)
+                .padding(theme.tokens.spacing.xs.round() as usize),
+        )
         .leading(discord_avatar(
             initials,
             message.color,
@@ -587,7 +668,7 @@ fn message_item(theme: &MaterialTheme, message: &Message) -> View {
 
 /// Member list entry; offline members render inert through
 /// the disabled state of the tile.
-fn member_item(theme: &MaterialTheme, member: &Member) -> View {
+fn member_item(theme: &MaterialTheme, member: &Member, index: usize) -> View {
     let initials: String = member.name.chars().take(2).collect();
     let bg = if member.online {
         member.role_color
@@ -595,6 +676,12 @@ fn member_item(theme: &MaterialTheme, member: &Member) -> View {
         Color(110, 112, 120)
     };
     let mut tile = ListTile::new()
+        .trailing(
+            Button::new("Ver")
+                .id(ButtonId(MEMBER_BASE + index as u64))
+                .variant_with_theme(theme, ComponentVariant::Ghost)
+                .padding(theme.tokens.spacing.xs.round() as usize),
+        )
         .leading(discord_avatar(initials, bg, 32))
         .title(theme.styled_text(
             member.name.clone(),
@@ -824,7 +911,6 @@ pub(crate) struct App {
     spacing_idx: usize,
     radius_idx: usize,
     show_members: bool,
-    show_settings: bool,
 }
 
 impl App {
@@ -836,7 +922,6 @@ impl App {
             spacing_idx: 0,
             radius_idx: 0,
             show_members: true,
-            show_settings: false,
         }
     }
 
@@ -914,6 +999,14 @@ impl Application for App {
         let logical_h = viewport.available_height();
         let chat_key = WidgetKey::new("discord-client", "chat");
 
+        // The edit dialog's TextField state lives under its
+        // own key; peek it before claiming chat state so the
+        // draft mirror is current for this build.
+        let edit_key = WidgetKey::new("discord-client", "edit");
+        let peeked_edit = ctx
+            .peek_state::<TextFieldState>(&edit_key)
+            .map(|tf| tf.controller().text().to_string());
+
         // --- Claim state, compute composer geometry, snapshot. ---
         let (
             servers,
@@ -924,12 +1017,22 @@ impl Application for App {
             cursor_x,
             style,
             family,
-            notice,
+            appearance_open,
+            overlay_payloads,
+            edit_draft,
         ) = {
             let state = ctx.state::<ChatState>(&chat_key, ChatState::new);
             let (server, channel) = state.current_channel();
             state.server = server;
             state.channel = channel;
+            if state
+                .overlays
+                .iter()
+                .any(|entry| matches!(entry.data, DiscordOverlay::EditMessage { .. }))
+                && let Some(text) = &peeked_edit
+            {
+                state.edit_draft = text.clone();
+            }
             let sanitized = sanitize_single_line(state.controller.text());
             let geometry = layout_geometry(&state.fonts, &state.family, &sanitized, &state.style());
             state.geometry = geometry.as_ref().ok().cloned();
@@ -951,71 +1054,312 @@ impl Application for App {
                 cursor_x,
                 state.style(),
                 state.family.clone(),
-                state.notice.clone(),
+                state.nav.current() == &DiscordScreen::Appearance,
+                state
+                    .overlays
+                    .iter()
+                    .map(|entry| entry.data.clone())
+                    .collect::<Vec<_>>(),
+                state.edit_draft.clone(),
             )
         };
 
-        ctx.register_focus(&chat_key, true, Some(COMPOSER_ID));
-        let text_key = chat_key.clone();
-        ctx.bind_text(text_key, |state: &mut ChatState, event: &EditEvent| {
-            apply_composer_edit(state, event)
+        // --- Navigation & overlay bindings (Phase 07D). ---
+        // Back priority: IME (Runtime) -> overlays -> nav.
+        ctx.bind_back(chat_key.clone(), |state: &mut ChatState| {
+            if state.overlays.pop().is_some() {
+                return true;
+            }
+            state.nav.pop().is_some()
         });
-        ctx.bind_text_snapshot(chat_key.clone(), |state: &ChatState| {
-            let c = &state.controller;
-            let (a, f) = c.selection_utf16();
-            let (s0, e0) = if a <= f { (a, f) } else { (f, a) };
-            let comp = c.composing_range().and_then(|r| {
-                let s = kairux::editing::utf8_offset_to_utf16(c.text(), r.start).ok()?;
-                let e = kairux::editing::utf8_offset_to_utf16(c.text(), r.end).ok()?;
-                Some((s, e))
-            });
-            Some(kairux::widgets::TextSnapshot {
-                text: c.text().to_string(),
-                selection_utf16: (s0, e0),
-                composing_utf16: comp,
-            })
-        });
-        let pointer_key = chat_key.clone();
-        ctx.bind_pointer(
-            COMPOSER_ID,
-            pointer_key,
-            move |state: &mut ChatState, sample| {
-                if sample.phase != PointerPhase::Up
-                    && let Some(geometry) = &state.geometry
+        ctx.bind_button(
+            OVERLAY_BARRIER_ID,
+            chat_key.clone(),
+            |state: &mut ChatState| {
+                if state
+                    .overlays
+                    .top()
+                    .is_some_and(|entry| entry.dismiss_on_barrier)
                 {
-                    let local_x = sample.x as f32 - sample.rect.0 as f32 - 12.0;
-                    let local_y = sample.y as f32 - sample.rect.1 as f32;
-                    let _ = local_y;
-                    let offset = geometry.hit_test(local_x.max(0.0));
-                    return state.controller.set_cursor(offset).unwrap_or(false);
+                    let _ = state.overlays.pop();
+                    true
+                } else {
+                    false
                 }
-                false
             },
         );
-        for (index, _) in servers.iter().enumerate() {
+        ctx.bind_button(BACK_ID, chat_key.clone(), |state: &mut ChatState| {
+            state.nav.pop().is_some()
+        });
+        ctx.bind_button(SETTINGS_ID, chat_key.clone(), |state: &mut ChatState| {
+            state
+                .overlays
+                .retain(|entry| !matches!(entry.data, DiscordOverlay::ChannelMenu));
+            state.nav.push(DiscordScreen::Appearance);
+            true
+        });
+        ctx.bind_button(
+            CHANNEL_MENU_ID,
+            chat_key.clone(),
+            |state: &mut ChatState| {
+                state.overlays.push(OverlayEntry::new(
+                    OverlayId(40),
+                    OverlayKind::PopupMenu,
+                    DiscordOverlay::ChannelMenu,
+                ));
+                true
+            },
+        );
+        ctx.bind_button(MENU_CLOSE_ID, chat_key.clone(), ChatState::pop_top_overlay);
+        ctx.bind_button(EDIT_CANCEL_ID, chat_key.clone(), ChatState::pop_top_overlay);
+        ctx.bind_button(
+            CONFIRM_CANCEL_ID,
+            chat_key.clone(),
+            ChatState::pop_top_overlay,
+        );
+        ctx.bind_button(
+            PROFILE_CLOSE_ID,
+            chat_key.clone(),
+            ChatState::pop_top_overlay,
+        );
+        ctx.bind_button(SNACK_CLOSE_ID, chat_key.clone(), ChatState::pop_top_overlay);
+        ctx.bind_button(MENU_EDIT_ID, chat_key.clone(), |state: &mut ChatState| {
+            let Some(entry) = state.overlays.pop() else {
+                return false;
+            };
+            let DiscordOverlay::MessageMenu {
+                server,
+                channel,
+                index,
+                ..
+            } = entry.data
+            else {
+                return false;
+            };
+            let Some(content) = state
+                .messages
+                .get(server)
+                .and_then(|by_channel| by_channel.get(channel))
+                .and_then(|list| list.get(index))
+                .map(|message| message.content.clone())
+            else {
+                return false;
+            };
+            state.edit_draft = content;
+            state.overlays.push(OverlayEntry::new(
+                OverlayId(41),
+                OverlayKind::Dialog,
+                DiscordOverlay::EditMessage {
+                    server,
+                    channel,
+                    index,
+                },
+            ));
+            true
+        });
+        ctx.bind_button(MENU_DELETE_ID, chat_key.clone(), |state: &mut ChatState| {
+            let Some(entry) = state.overlays.pop() else {
+                return false;
+            };
+            let DiscordOverlay::MessageMenu {
+                server,
+                channel,
+                index,
+                ..
+            } = entry.data
+            else {
+                return false;
+            };
+            state.overlays.push(OverlayEntry::new(
+                OverlayId(42),
+                OverlayKind::AlertDialog,
+                DiscordOverlay::ConfirmDelete {
+                    server,
+                    channel,
+                    index,
+                },
+            ));
+            true
+        });
+        ctx.bind_button(EDIT_SAVE_ID, chat_key.clone(), |state: &mut ChatState| {
+            let content = state.edit_draft.trim().to_string();
+            if content.is_empty() {
+                return false;
+            }
+            let Some(entry) = state.overlays.top() else {
+                return false;
+            };
+            let DiscordOverlay::EditMessage {
+                server,
+                channel,
+                index,
+            } = entry.data
+            else {
+                return false;
+            };
+            let (server, channel, index) = (server, channel, index);
+            let applied = state
+                .messages
+                .get_mut(server)
+                .and_then(|by_channel| by_channel.get_mut(channel))
+                .and_then(|list| list.get_mut(index))
+                .map(|message| {
+                    message.content = content;
+                    message.time = "editado".to_string();
+                })
+                .is_some();
+            if !applied {
+                return false;
+            }
+            let _ = state.overlays.pop();
+            state.push_snackbar("Mensaje editado".to_string());
+            true
+        });
+        ctx.bind_button(
+            CONFIRM_DELETE_ID,
+            chat_key.clone(),
+            |state: &mut ChatState| {
+                let Some(entry) = state.overlays.top() else {
+                    return false;
+                };
+                let DiscordOverlay::ConfirmDelete {
+                    server,
+                    channel,
+                    index,
+                } = entry.data
+                else {
+                    return false;
+                };
+                let removed = state
+                    .messages
+                    .get_mut(server)
+                    .and_then(|by_channel| by_channel.get_mut(channel))
+                    .map(|list| {
+                        if index < list.len() {
+                            list.remove(index);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !removed {
+                    return false;
+                }
+                let _ = state.overlays.pop();
+                state.push_snackbar("Mensaje eliminado".to_string());
+                true
+            },
+        );
+        for (index, member) in demo_members().iter().enumerate() {
             let key = chat_key.clone();
+            let name = member.name.clone();
             ctx.bind_button(
-                ButtonId(SERVER_BASE + index as u64),
+                ButtonId(MEMBER_BASE + index as u64),
                 key,
                 move |state: &mut ChatState| {
-                    state.server = index;
-                    state.channel = 0;
-                    state.notice = None;
+                    state.overlays.push(OverlayEntry::new(
+                        OverlayId(43),
+                        OverlayKind::Dialog,
+                        DiscordOverlay::MemberProfile { name: name.clone() },
+                    ));
                     true
                 },
             );
         }
-        if let Some(server) = servers.get(server_idx) {
-            for (index, _) in server.channels.iter().enumerate() {
+        if !appearance_open {
+            for index in 0..messages.len() {
                 let key = chat_key.clone();
-                ctx.bind_button(
-                    ButtonId(CHANNEL_BASE + index as u64),
+                ctx.bind_pointer(
+                    ButtonId(MSG_MENU_BASE + index as u64),
                     key,
-                    move |state: &mut ChatState| {
-                        state.channel = index;
+                    move |state: &mut ChatState, sample| {
+                        if sample.phase != PointerPhase::Down {
+                            return false;
+                        }
+                        let (server, channel) = state.current_channel();
+                        let (x, y, w, h) = sample.rect;
+                        state.overlays.push(OverlayEntry::new(
+                            OverlayId(44),
+                            OverlayKind::ContextMenu,
+                            DiscordOverlay::MessageMenu {
+                                server,
+                                channel,
+                                index,
+                                anchor: (x as f32, y as f32, w as f32, h as f32),
+                            },
+                        ));
                         true
                     },
                 );
+            }
+        }
+
+        if !appearance_open {
+            ctx.register_focus(&chat_key, true, Some(COMPOSER_ID));
+            let text_key = chat_key.clone();
+            ctx.bind_text(text_key, |state: &mut ChatState, event: &EditEvent| {
+                apply_composer_edit(state, event)
+            });
+            ctx.bind_text_snapshot(chat_key.clone(), |state: &ChatState| {
+                let c = &state.controller;
+                let (a, f) = c.selection_utf16();
+                let (s0, e0) = if a <= f { (a, f) } else { (f, a) };
+                let comp = c.composing_range().and_then(|r| {
+                    let s = kairux::editing::utf8_offset_to_utf16(c.text(), r.start).ok()?;
+                    let e = kairux::editing::utf8_offset_to_utf16(c.text(), r.end).ok()?;
+                    Some((s, e))
+                });
+                Some(kairux::widgets::TextSnapshot {
+                    text: c.text().to_string(),
+                    selection_utf16: (s0, e0),
+                    composing_utf16: comp,
+                })
+            });
+            let pointer_key = chat_key.clone();
+            ctx.bind_pointer(
+                COMPOSER_ID,
+                pointer_key,
+                move |state: &mut ChatState, sample| {
+                    if sample.phase != PointerPhase::Up
+                        && let Some(geometry) = &state.geometry
+                    {
+                        let local_x = sample.x as f32 - sample.rect.0 as f32 - 12.0;
+                        let local_y = sample.y as f32 - sample.rect.1 as f32;
+                        let _ = local_y;
+                        let offset = geometry.hit_test(local_x.max(0.0));
+                        return state.controller.set_cursor(offset).unwrap_or(false);
+                    }
+                    false
+                },
+            );
+            for (index, _) in servers.iter().enumerate() {
+                let key = chat_key.clone();
+                ctx.bind_button(
+                    ButtonId(SERVER_BASE + index as u64),
+                    key,
+                    move |state: &mut ChatState| {
+                        state.server = index;
+                        state.channel = 0;
+                        state
+                            .overlays
+                            .retain(|entry| !matches!(entry.data, DiscordOverlay::Snackbar(_)));
+                        true
+                    },
+                );
+            }
+            if let Some(server) = servers.get(server_idx) {
+                for (index, _) in server.channels.iter().enumerate() {
+                    let key = chat_key.clone();
+                    ctx.bind_button(
+                        ButtonId(CHANNEL_BASE + index as u64),
+                        key,
+                        move |state: &mut ChatState| {
+                            state.channel = index;
+                            true
+                        },
+                    );
+                }
             }
         }
         ctx.bind_button(SEND_ID, chat_key.clone(), |state: &mut ChatState| {
@@ -1043,11 +1387,11 @@ impl Application for App {
                         });
                     }
                     state.controller.clear();
-                    state.notice = Some(format!("Mensaje local enviado ({id})"));
+                    state.push_snackbar(format!("Mensaje local enviado ({id})"));
                     true
                 }
                 Err(error) => {
-                    state.notice = Some(format!("No pude enviar: {error}"));
+                    state.push_snackbar(format!("No pude enviar: {error}"));
                     true
                 }
             }
@@ -1125,18 +1469,8 @@ impl Application for App {
 
         // --- Main column ---
         let channel = &server.channels[channel_idx];
-        let members_w = if members_shown && !self.show_settings {
-            200usize
-        } else {
-            0
-        };
-        let settings_w = if self.show_settings { 252usize } else { 0 };
-        let composer_w = (logical_w
-            - 76.0
-            - sidebar_width as f32
-            - members_w as f32
-            - settings_w as f32
-            - 210.0)
+        let members_w = if members_shown { 200usize } else { 0 };
+        let composer_w = (logical_w - 76.0 - sidebar_width as f32 - members_w as f32 - 210.0)
             .max(120.0) as usize;
         // Available height already shrinks when the virtual
         // keyboard opens (adjustResize host), which keeps
@@ -1149,8 +1483,8 @@ impl Application for App {
         if channel.voice {
             message_views.push(theme.text("Canal de voz (demo sin audio)"));
         } else {
-            for message in &messages {
-                message_views.push(message_item(&theme, message));
+            for (index, message) in messages.iter().enumerate() {
+                message_views.push(message_item(&theme, message, index));
             }
             if messages.is_empty() {
                 message_views.push(theme.text("Sin mensajes todavía. ¡Escribe el primero!"));
@@ -1187,6 +1521,12 @@ impl Application for App {
                             .variant_with_theme(&theme, ComponentVariant::Ghost)
                             .build()
                     })
+                    .child(
+                        Button::new("...")
+                            .id(CHANNEL_MENU_ID)
+                            .variant_with_theme(&theme, ComponentVariant::Ghost)
+                            .build(),
+                    )
                     .build(),
             )
             .child(if narrow {
@@ -1241,55 +1581,32 @@ impl Application for App {
                     .build(),
             )
             .child(
-                Text::new(notice.unwrap_or_else(|| {
-                    "Datos locales de demostración · sin conexión a Discord".to_string()
-                }))
-                .style(theme.typography.supporting)
-                .color(theme.colors.on_surface_variant)
-                .font_family(theme.typography.family.clone())
-                .wrap(kairux::typography::TextWrap::Word),
+                Text::new("Datos locales de demostración · sin conexión a Discord")
+                    .style(theme.typography.supporting)
+                    .color(theme.colors.on_surface_variant)
+                    .font_family(theme.typography.family.clone())
+                    .wrap(kairux::typography::TextWrap::Word),
             )
             .build();
         let main_column = main_column.flex(1);
 
-        // --- Right panel: settings or members ---
-        let right_panel = if self.show_settings {
-            let accent_label = if self.accent_idx == 0 {
-                "del tema".to_string()
-            } else {
-                ["Blurple", "Verde", "Fuchsia", "Naranja"][self.accent_idx - 1].to_string()
-            };
-            let settings = appearance_panel(
-                ctx,
-                self.preset_label(),
-                &accent_label,
-                FONT_SCALES[self.font_idx],
-                SPACING_SCALES[self.spacing_idx],
-                RADIUS_SCALES[self.radius_idx],
-            );
-            Some(
-                kairux::widgets::SizedBox::new()
-                    .width(252)
-                    .child(settings)
-                    .background(theme.colors.elevated)
-                    .build(),
-            )
-        } else if members_shown {
+        // --- Right panel: members (expanded only). ---
+        let right_panel = if members_shown {
             let mut rows = vec![theme.styled_text(
                 "EN LÍNEA",
                 theme.typography.label,
                 theme.colors.on_surface_variant,
             )];
-            for member in demo_members().iter().filter(|m| m.online) {
-                rows.push(member_item(&theme, member));
+            for (index, member) in demo_members().iter().enumerate().filter(|(_, m)| m.online) {
+                rows.push(member_item(&theme, member, index));
             }
             rows.push(theme.styled_text(
                 "DESCONECTADOS",
                 theme.typography.label,
                 theme.colors.on_surface_variant,
             ));
-            for member in demo_members().iter().filter(|m| !m.online) {
-                rows.push(member_item(&theme, member));
+            for (index, member) in demo_members().iter().enumerate().filter(|(_, m)| !m.online) {
+                rows.push(member_item(&theme, member, index));
             }
             Some(
                 kairux::widgets::SizedBox::new()
@@ -1308,18 +1625,310 @@ impl Application for App {
             None
         };
 
-        // Below the expanded class the appearance panel
-        // replaces the main column instead of squeezing it
-        // off-screen (rail stays so Ajustes can close it).
-        let mut root_children = if !expanded && self.show_settings {
-            vec![rail]
+        // --- Body by navigation state (Phase 07D). ---
+        // Appearance is a pushed screen; the conversation
+        // tree (and its state) is preserved underneath.
+        let body = if appearance_open {
+            let accent_label = if self.accent_idx == 0 {
+                "del tema".to_string()
+            } else {
+                ["Blurple", "Verde", "Fuchsia", "Naranja"][self.accent_idx - 1].to_string()
+            };
+            let panel = appearance_panel(
+                ctx,
+                self.preset_label(),
+                &accent_label,
+                FONT_SCALES[self.font_idx],
+                SPACING_SCALES[self.spacing_idx],
+                RADIUS_SCALES[self.radius_idx],
+            );
+            Column::new()
+                .spacing(pad(spacing.md))
+                .padding(pad(spacing.md))
+                .stretch()
+                .child(
+                    Row::new()
+                        .spacing(pad(spacing.sm))
+                        .child(
+                            Button::new("Volver")
+                                .id(BACK_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                .build(),
+                        )
+                        .child(theme.styled_text(
+                            "Apariencia",
+                            theme.typography.title,
+                            theme.colors.on_surface,
+                        ))
+                        .build(),
+                )
+                .child(
+                    kairux::widgets::SizedBox::new()
+                        .width(360)
+                        .child(panel)
+                        .build(),
+                )
+                .build()
         } else {
-            vec![rail, sidebar, main_column]
+            let mut root_children = vec![rail, sidebar, main_column];
+            if let Some(panel) = right_panel {
+                root_children.push(panel);
+            }
+            Row::new().spacing(0).children(root_children).build()
         };
-        if let Some(panel) = right_panel {
-            root_children.push(panel);
+
+        // --- Overlays over whichever screen is active. ---
+        let mut overlay_views: Vec<OverlayView> = Vec::new();
+        for payload in &overlay_payloads {
+            let view = match payload {
+                DiscordOverlay::MessageMenu { index, .. } => {
+                    let _ = index;
+                    let content = Column::new()
+                        .spacing(4)
+                        .padding(8)
+                        .child(
+                            Button::new("Editar")
+                                .id(MENU_EDIT_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                .stretch()
+                                .build(),
+                        )
+                        .child(
+                            Button::new("Eliminar")
+                                .id(MENU_DELETE_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Danger)
+                                .stretch()
+                                .build(),
+                        )
+                        .child(
+                            Button::new("Cancelar")
+                                .id(MENU_CLOSE_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                .stretch()
+                                .build(),
+                        )
+                        .build();
+                    let panel = kairux::widgets::Container::new()
+                        .child(content)
+                        .background(theme.colors.elevated)
+                        .rounded(theme.tokens.shape.small)
+                        .padding(4)
+                        .build();
+                    let (x, y, w, h) = match payload {
+                        DiscordOverlay::MessageMenu { anchor, .. } => *anchor,
+                        _ => (0.0, 0.0, 0.0, 0.0),
+                    };
+                    OverlayView::new(OverlayKind::ContextMenu, panel).anchor(x, y, w, h)
+                }
+                DiscordOverlay::EditMessage { .. } => {
+                    let content = ctx.with_overlay_scope(|ctx| {
+                        Column::new()
+                            .spacing(pad(spacing.sm))
+                            .padding(pad(spacing.md))
+                            .child(theme.styled_text(
+                                "Editar mensaje",
+                                theme.typography.title,
+                                theme.colors.on_surface,
+                            ))
+                            .child(
+                                TextField::new(edit_key.clone(), EDIT_FIELD_ID)
+                                    .initial(edit_draft.clone())
+                                    .themed()
+                                    .build(ctx),
+                            )
+                            .child(
+                                Row::new()
+                                    .spacing(pad(spacing.sm))
+                                    .child(
+                                        Button::new("Guardar")
+                                            .id(EDIT_SAVE_ID)
+                                            .variant_with_theme(&theme, ComponentVariant::Primary)
+                                            .build(),
+                                    )
+                                    .child(
+                                        Button::new("Cancelar")
+                                            .id(EDIT_CANCEL_ID)
+                                            .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                            .build(),
+                                    )
+                                    .build(),
+                            )
+                            .build()
+                    });
+                    let content = kairux::widgets::Container::new()
+                        .child(content)
+                        .background(theme.colors.elevated)
+                        .rounded(theme.tokens.shape.medium)
+                        .build();
+                    OverlayView::new(OverlayKind::Dialog, content)
+                }
+                DiscordOverlay::ConfirmDelete {
+                    server,
+                    channel,
+                    index,
+                } => {
+                    let preview = messages
+                        .get(*index)
+                        .map(|message| message.content.clone())
+                        .unwrap_or_default();
+                    let _ = (server, channel);
+                    let content = Column::new()
+                        .spacing(pad(spacing.sm))
+                        .padding(pad(spacing.md))
+                        .child(theme.styled_text(
+                            "Eliminar mensaje",
+                            theme.typography.title,
+                            theme.colors.on_surface,
+                        ))
+                        .child(
+                            Text::new(format!("¿Eliminar «{preview}»?"))
+                                .style(theme.typography.body)
+                                .color(theme.colors.on_surface)
+                                .font_family(theme.typography.family.clone())
+                                .wrap(kairux::typography::TextWrap::Word),
+                        )
+                        .child(
+                            Row::new()
+                                .spacing(pad(spacing.sm))
+                                .child(
+                                    Button::new("Cancelar")
+                                        .id(CONFIRM_CANCEL_ID)
+                                        .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                        .build(),
+                                )
+                                .child(
+                                    Button::new("Eliminar")
+                                        .id(CONFIRM_DELETE_ID)
+                                        .variant_with_theme(&theme, ComponentVariant::Danger)
+                                        .build(),
+                                )
+                                .build(),
+                        )
+                        .build();
+                    let content = kairux::widgets::Container::new()
+                        .child(content)
+                        .background(theme.colors.elevated)
+                        .rounded(theme.tokens.shape.medium)
+                        .build();
+                    OverlayView::new(OverlayKind::AlertDialog, content)
+                }
+                DiscordOverlay::MemberProfile { name } => {
+                    let members = demo_members();
+                    let member = members.iter().find(|m| &m.name == name);
+                    let (activity, color) = match member {
+                        Some(member) => (
+                            if member.activity.is_empty() {
+                                "Sin actividad".to_string()
+                            } else {
+                                member.activity.clone()
+                            },
+                            member.role_color,
+                        ),
+                        None => ("—".to_string(), theme.colors.on_surface_variant),
+                    };
+                    let content = Column::new()
+                        .spacing(pad(spacing.sm))
+                        .padding(pad(spacing.md))
+                        .child(theme.styled_text(name.clone(), theme.typography.title, color))
+                        .child(theme.text(activity))
+                        .child(
+                            Button::new("Cerrar")
+                                .id(PROFILE_CLOSE_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Primary)
+                                .build(),
+                        )
+                        .build();
+                    let content = kairux::widgets::Container::new()
+                        .child(content)
+                        .background(theme.colors.elevated)
+                        .rounded(theme.tokens.shape.medium)
+                        .build();
+                    OverlayView::new(OverlayKind::Dialog, content)
+                }
+                DiscordOverlay::ChannelMenu => {
+                    let mut menu_column = Column::new().spacing(4).child(
+                        Button::new("Miembros")
+                            .id(MEMBERS_ID)
+                            .variant_with_theme(&theme, ComponentVariant::Ghost)
+                            .stretch()
+                            .build(),
+                    );
+                    for (index, member) in demo_members().iter().enumerate() {
+                        menu_column = menu_column.child(
+                            Button::new(format!("Ver a {}", member.name))
+                                .id(ButtonId(MEMBER_BASE + index as u64))
+                                .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                .stretch()
+                                .build(),
+                        );
+                    }
+                    let content = menu_column
+                        .child(
+                            Button::new("Ajustes")
+                                .id(SETTINGS_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Secondary)
+                                .stretch()
+                                .build(),
+                        )
+                        .child(
+                            Button::new("Cerrar")
+                                .id(MENU_CLOSE_ID)
+                                .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                .stretch()
+                                .build(),
+                        )
+                        .build();
+                    let panel = kairux::widgets::Container::new()
+                        .child(content)
+                        .background(theme.colors.elevated)
+                        .rounded(theme.tokens.shape.small)
+                        .padding(4)
+                        .build();
+                    // Same content, adaptive presentation:
+                    // bottom sheet on compact, anchored
+                    // popup on medium/expanded (07C + 07D).
+                    if narrow {
+                        OverlayView::new(OverlayKind::BottomSheet, panel)
+                    } else {
+                        OverlayView::new(OverlayKind::PopupMenu, panel).anchor(
+                            (logical_w - 280.0).max(8.0),
+                            96.0,
+                            0.0,
+                            0.0,
+                        )
+                    }
+                }
+                DiscordOverlay::Snackbar(text) => {
+                    let content = kairux::widgets::Container::new()
+                        .child(
+                            Row::new()
+                                .spacing(pad(spacing.sm))
+                                .cross_alignment(kairux::CrossAxisAlignment::Center)
+                                .child(
+                                    Text::new(text.clone())
+                                        .style(theme.typography.body)
+                                        .color(theme.colors.on_primary)
+                                        .font_family(theme.typography.family.clone()),
+                                )
+                                .child(
+                                    Button::new("Cerrar")
+                                        .id(SNACK_CLOSE_ID)
+                                        .variant_with_theme(&theme, ComponentVariant::Ghost)
+                                        .text_color(theme.colors.on_primary)
+                                        .build(),
+                                )
+                                .build(),
+                        )
+                        .background(theme.colors.primary)
+                        .rounded(theme.tokens.shape.medium)
+                        .padding(12)
+                        .build();
+                    OverlayView::new(OverlayKind::Snackbar, content).modal(false)
+                }
+            };
+            overlay_views.push(view);
         }
-        let body = Row::new().spacing(0).children(root_children).build();
+        let body = overlay_host(body, &viewport, overlay_views, OVERLAY_BARRIER_ID);
 
         MaterialApp::new(&theme).build(|theme| {
             Scaffold::new(body).app_bar(theme.styled_text(
@@ -1332,9 +1941,6 @@ impl Application for App {
 
     fn on_click(&mut self, id: ButtonId) {
         match id {
-            SETTINGS_ID => {
-                self.show_settings = !self.show_settings;
-            }
             MEMBERS_ID => {
                 self.show_members = !self.show_members;
             }
