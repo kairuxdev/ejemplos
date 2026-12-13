@@ -1,4 +1,4 @@
-//! Discord Kairux — native reference client (Phases 07A/07B).
+//! Discord Kairux — native reference client (Phases 07A–07C).
 //!
 //! A Discord-style functional layout built only with the
 //! public Kairux API: design tokens (07A) plus declarative
@@ -6,7 +6,12 @@
 //! widgets switch between Discord dark/light, the Kairux
 //! theme and a minimal theme, with accent, font scale,
 //! spacing and radius configurable without rebuilding the
-//! structure. Reusable app components (ServerItem,
+//! structure. Layout adapts through breakpoints/viewport
+//! metrics (07C): compact shows channel chips, medium adds
+//! the sidebar, expanded adds members — one build, with
+//! channel, draft and scroll state preserved across
+//! distributions and keyboard changes. Reusable app
+//! components (ServerItem,
 //! ChannelItem, MessageItem, MemberItem, MessageComposer,
 //! settings buttons) live below; framework-level controls
 //! stay in Kairux. Icons are drawn with the Canvas engine
@@ -26,8 +31,8 @@ use kairux::editing::{
 use kairux::material::{MaterialApp, MaterialTheme, Scaffold};
 use kairux::typography::{FontFamily, FontManager, TextStyle};
 use kairux::widgets::{
-    Avatar, Badge, BuildContext, Button, Column, ComponentVariant, ControlState, Custom, ListTile,
-    PointerPhase, Row, Text, VerticalScroll, Widget, WidgetKey,
+    Avatar, Badge, Breakpoints, BuildContext, Button, Column, ComponentVariant, ControlState,
+    Custom, ListTile, PointerPhase, Row, SizeClass, Text, VerticalScroll, Widget, WidgetKey,
 };
 use kairux::{
     ButtonId, Color, CustomPaint, Paint, PaintSink, Path, Point, Rect, ScrollId, View,
@@ -362,6 +367,17 @@ impl CustomPaint for ComposerPaint {
             self.radius as f32,
             &Paint::solid(self.bg),
         );
+        // Horizontal scroll following the cursor: once it
+        // passes the visible width, text and caret shift
+        // left inside the field clip (Phase 07C composer
+        // scroll). Placeholder text never scrolls.
+        let visible = (self.width as f32 - 24.0).max(0.0);
+        let scroll = match self.cursor_x {
+            Some(x) if x > visible => x - visible,
+            _ => 0.0,
+        };
+        canvas.save();
+        canvas.clip_rect(Rect::new(0.0, 0.0, self.width as f32, self.height as f32));
         let shown = if self.text.is_empty() {
             canvas.draw_text(
                 &self.placeholder,
@@ -373,7 +389,7 @@ impl CustomPaint for ComposerPaint {
         } else {
             canvas.draw_text(
                 &self.text,
-                Point::new(12.0, 10.0),
+                Point::new(12.0 - scroll, 10.0),
                 &self.style,
                 &self.family,
                 self.fg,
@@ -382,10 +398,11 @@ impl CustomPaint for ComposerPaint {
         let _ = shown;
         if let Some(x) = self.cursor_x {
             canvas.draw_rect(
-                Rect::new(12.0 + x, 8.0, 2.0, self.height as f32 - 16.0),
+                Rect::new(12.0 + x - scroll, 8.0, 2.0, self.height as f32 - 16.0),
                 &Paint::solid(self.caret),
             );
         }
+        canvas.restore();
     }
 }
 
@@ -884,9 +901,17 @@ impl Application for App {
         // Root theme for ctx-based components and subtree
         // derivations (appearance panel).
         ctx.set_theme(theme.clone());
-        let dims = ctx.diagnostics();
-        let logical_w = dims.logical_width as f32;
-        let logical_h = dims.logical_height as f32;
+        // Phase 07C: one adaptive build driven by the
+        // viewport snapshot and configurable breakpoints.
+        // The same state key, scroll id and bindings are
+        // used in every distribution, so channel, draft
+        // and scroll position survive resizes/rotation.
+        let viewport = ctx.viewport();
+        let breakpoints = Breakpoints::new(600.0, 840.0);
+        let size_class = viewport.size_class(&breakpoints);
+        let expanded = size_class == SizeClass::Expanded;
+        let logical_w = viewport.available_width();
+        let logical_h = viewport.available_height();
         let chat_key = WidgetKey::new("discord-client", "chat");
 
         // --- Claim state, compute composer geometry, snapshot. ---
@@ -1075,12 +1100,14 @@ impl Application for App {
             sidebar_children.push(channel_item(&theme, channel, index, selected));
         }
         sidebar_children.push(user_panel(&theme));
-        // Narrow (phone) layout: the channel sidebar is
+        // Compact (phone) layout: the channel sidebar is
         // replaced by a chip row over the messages so the
-        // main column keeps a usable width at 393px.
-        let narrow = logical_w < 560.0;
+        // main column keeps a usable width. Medium shows
+        // the sidebar without members; expanded adds the
+        // members panel. One build, three distributions.
+        let narrow = size_class == SizeClass::Compact;
         let sidebar_width = if narrow { 0usize } else { 232usize };
-        let members_shown = self.show_members && logical_w >= 700.0;
+        let members_shown = self.show_members && expanded;
         let sidebar = if narrow {
             theme.text("").build()
         } else {
@@ -1111,7 +1138,11 @@ impl Application for App {
             - settings_w as f32
             - 210.0)
             .max(120.0) as usize;
-        let messages_h = (logical_h - 330.0).max(120.0) as usize;
+        // Available height already shrinks when the virtual
+        // keyboard opens (adjustResize host), which keeps
+        // the composer pinned above the keyboard; the lower
+        // floor keeps short landscape windows usable.
+        let messages_h = (logical_h - 330.0).max(48.0) as usize;
         let composer_h = (theme.tokens.component.touch_target + 8) as usize;
         let _ = logical_h;
         let mut message_views: Vec<View> = Vec::new();
@@ -1277,10 +1308,10 @@ impl Application for App {
             None
         };
 
-        // On narrow screens the appearance panel replaces
-        // the main column instead of squeezing it off-screen
-        // (rail stays so Ajustes can close it again).
-        let mut root_children = if narrow && self.show_settings {
+        // Below the expanded class the appearance panel
+        // replaces the main column instead of squeezing it
+        // off-screen (rail stays so Ajustes can close it).
+        let mut root_children = if !expanded && self.show_settings {
             vec![rail]
         } else {
             vec![rail, sidebar, main_column]
