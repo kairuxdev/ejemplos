@@ -14,7 +14,7 @@ use std::time::Duration;
 use kairux::app::{AppConfig, Application};
 use kairux::material::{MaterialApp, MaterialTheme, Scaffold};
 use kairux::runtime::{TickOutcome};
-use kairux::widgets::{BuildContext, Column, Custom, Row, Text, VerticalScroll, Widget};
+use kairux::widgets::{BuildContext, Column, Custom, Row, VerticalScroll, Widget};
 use kairux::{
     ButtonId, Color, CustomPaint, Paint, PaintSink, Point, Rect, ScrollId, View,
 };

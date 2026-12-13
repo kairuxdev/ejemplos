@@ -29,9 +29,6 @@ impl LocalGateway {
         Self::default()
     }
 
-    pub fn sent_count(&self) -> usize {
-        self.sent
-    }
 }
 
 impl DiscordGateway for LocalGateway {

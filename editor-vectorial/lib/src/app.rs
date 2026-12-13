@@ -13,7 +13,7 @@ use kairux::{
     StrokeCap, StrokeJoin, VectorRasterMode, View,
     app::{AppConfig, Application},
     material::{MaterialApp, MaterialTheme, Scaffold},
-    widgets::{Column, Custom, Row, Text, Widget},
+    widgets::{Column, Custom, Row, Widget},
 };
 
 const MODE_BUTTON: ButtonId = ButtonId(1);

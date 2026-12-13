@@ -21,13 +21,10 @@ use kairux::widgets::{
     BuildContext, Column, Custom, Row, TextField, TextFieldState, Widget, WidgetKey,
 };
 use kairux::{
-    Brush, ButtonId, Color, CustomPaint, Paint, PaintSink, Point, Rect, View,
+    ButtonId, Color, CustomPaint, Paint, PaintSink, Point, Rect, View,
     app::{AppConfig, Application},
 };
 
-const EDITOR_KEY: &str = "editor-codigo-editor";
-const FILENAME_KEY: &str = "editor-codigo-archivo";
-const SEARCH_KEY: &str = "editor-codigo-buscar";
 const CANVAS_ID: ButtonId = ButtonId(900);
 const OPEN_ID: ButtonId = ButtonId(901);
 const SAVE_ID: ButtonId = ButtonId(902);
@@ -236,7 +233,7 @@ fn tokenize(line: &str) -> Vec<(usize, usize, Role)> {
     let bytes = line.as_bytes();
     let mut spans = Vec::new();
     let mut i = 0usize;
-    let mut push = |spans: &mut Vec<(usize, usize, Role)>, from: usize, to: usize, role: Role| {
+    let push = |spans: &mut Vec<(usize, usize, Role)>, from: usize, to: usize, role: Role| {
         if to > from {
             spans.push((from, to, role));
         }
@@ -693,6 +690,8 @@ impl Application for App {
                     PointerPhase::Up => {
                         state.drag_anchor = None;
                     }
+                    // Hover enter/leave carry no canvas action.
+                    PointerPhase::Enter | PointerPhase::Leave => {}
                 }
                 if changed {
                     state.ensure_cursor_visible();
