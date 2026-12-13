@@ -1,11 +1,12 @@
-use kairux::{
-    ButtonId, Color, ScrollId, Transition, View,
-    app::{AppConfig, Application},
-    material::{MaterialApp, MaterialTheme, Scaffold},
-    runtime::TickOutcome,
-    typography::{FontWeight, TextStyle, TextWrap},
-    widgets::{AppBar, Button, Column, RgbImage, Row, SizedBox, VerticalScroll},
-};
+// Migrated to the new public API (M01 prelude + M02 `ui!`):
+// most screens below are `ui!` declarations expanding to the
+// same builders as before; dynamic collections (`filters`,
+// `grid_row`) and the MaterialApp/Scaffold shell stay as
+// builder code because they compose already-built `View`s.
+use kairux::prelude::*;
+use kairux::runtime::TickOutcome;
+use kairux::widgets::{AppBar, RgbImage};
+use kairux::Transition;
 use std::time::Duration;
 
 const INK: Color = Color(250, 243, 239);
@@ -102,79 +103,10 @@ impl App {
     }
 
     fn catalog(&self, theme: &MaterialTheme) -> View {
-        let mut page = Column::new().stretch().padding(15).spacing(15);
-        if !self.library {
-            let movie = &FILMS[self.featured];
-            let hero = Column::new()
-                .stretch()
-                .spacing(8)
-                .background(CARD)
-                .rounded(20)
-                .outline(LINE)
-                .child(art(
-                    movie,
-                    400,
-                    190,
-                    self.film_motion.opacity().min(self.screen_motion.opacity()),
-                ))
-                .child(
-                    Column::new()
-                        .stretch()
-                        .padding(14)
-                        .spacing(6)
-                        .child(label(theme, movie.genre, 12.0, ACCENT, FontWeight::Bold))
-                        .child(label(theme, movie.title, 31.0, INK, FontWeight::Bold))
-                        .child(label(
-                            theme,
-                            format!("{}  ·  {}", movie.rating, movie.duration),
-                            13.0,
-                            MUTED,
-                            FontWeight::Regular,
-                        ))
-                        .child(
-                            Row::new()
-                                .spacing(7)
-                                .child(control(ButtonId(6), "Ver ficha", true).flex(1))
-                                .child(control(ButtonId(3), "‹", false))
-                                .child(
-                                    label(
-                                        theme,
-                                        format!("{:02} / {:02}", self.featured + 1, FILMS.len()),
-                                        12.0,
-                                        MUTED,
-                                        FontWeight::Medium,
-                                    )
-                                    .padding(9),
-                                )
-                                .child(control(ButtonId(4), "›", false)),
-                        ),
-                );
-            page = page
-                .child(hero)
-                .child(label(theme, "Cartelera", 23.0, INK, FontWeight::Bold))
-                .child(
-                    kairux::row_or_column([
-                        control(ButtonId(10), "Todas", self.filter.is_none()),
-                        control(
-                            ButtonId(11),
-                            "Ciencia ficción",
-                            self.filter == Some("Ciencia ficción"),
-                        ),
-                        control(ButtonId(12), "Suspenso", self.filter == Some("Suspenso")),
-                        control(ButtonId(13), "Aventura", self.filter == Some("Aventura")),
-                    ])
-                    .gap(5),
-                );
-        } else {
-            page = page.child(label(
-                theme,
-                "Películas guardadas",
-                23.0,
-                INK,
-                FontWeight::Bold,
-            ));
-        }
-        let items: Vec<_> = FILMS
+        // `featured` is invariantly a valid index (on_click modulos).
+        let movie = &FILMS[self.featured];
+        let hero_opacity = self.film_motion.opacity().min(self.screen_motion.opacity());
+        let items: Vec<(usize, &Film)> = FILMS
             .iter()
             .enumerate()
             .filter(|&(index, film)| {
@@ -185,99 +117,121 @@ impl App {
                 }
             })
             .collect();
-        if items.is_empty() {
-            page = page.child(label(
-                theme,
-                "Guarda películas para encontrarlas aquí.",
-                15.0,
-                MUTED,
-                FontWeight::Regular,
-            ));
-        }
-        for pair in items.chunks(2) {
-            let mut cards: Vec<_> = pair
-                .iter()
-                .map(|&(index, film)| self.card(theme, index, film).flex(1))
-                .collect();
-            if pair.len() == 1 {
-                cards.push(Column::new().flex(1).build());
+        ui! {
+            Column {
+                stretch: true,
+                padding: 15.0,
+                spacing: 15.0,
+                if !self.library {
+                    Column {
+                        stretch: true,
+                        spacing: 8.0,
+                        background: CARD,
+                        rounded: 20.0,
+                        outline: LINE,
+                        art(movie, 400, 190, hero_opacity) {}
+                        Column {
+                            stretch: true,
+                            padding: 14.0,
+                            spacing: 6.0,
+                            label(theme, movie.genre, 12.0, ACCENT, FontWeight::Bold) {}
+                            label(theme, movie.title, 31.0, INK, FontWeight::Bold) {}
+                            label(theme, format!("{}  ·  {}", movie.rating, movie.duration), 13.0, MUTED, FontWeight::Regular) {}
+                            Row {
+                                spacing: 7.0,
+                                Button("Ver ficha") {
+                                    id: ButtonId(6),
+                                    text_color: DARK,
+                                    background: ACCENT,
+                                    rounded: 12.0,
+                                    padding: 9.0,
+                                    flex: 1
+                                }
+                                Button("‹") {
+                                    id: ButtonId(3),
+                                    text_color: INK,
+                                    background: PILL,
+                                    rounded: 12.0,
+                                    padding: 9.0
+                                }
+                                label(theme, format!("{:02} / {:02}", self.featured + 1, FILMS.len()), 12.0, MUTED, FontWeight::Medium) {
+                                    padding: 9
+                                }
+                                Button("›") {
+                                    id: ButtonId(4),
+                                    text_color: INK,
+                                    background: PILL,
+                                    rounded: 12.0,
+                                    padding: 9.0
+                                }
+                            }
+                        }
+                    }
+                    label(theme, "Cartelera", 23.0, INK, FontWeight::Bold) {}
+                    filters(self.filter) {}
+                } else {
+                    label(theme, "Películas guardadas", 23.0, INK, FontWeight::Bold) {}
+                }
+                if items.is_empty() {
+                    label(theme, "Guarda películas para encontrarlas aquí.", 15.0, MUTED, FontWeight::Regular) {}
+                }
+                for pair in items.chunks(2) {
+                    grid_row(self, theme, pair) {}
+                }
             }
-            page = page.child(kairux::row_or_column(cards).gap(10));
         }
-        page.build()
     }
 
     fn card(&self, theme: &MaterialTheme, index: usize, film: &Film) -> View {
-        let cover = Button::new("")
-            .id(ButtonId(OPEN + index as u64))
-            .background(CARD)
-            .rounded(13)
-            .child(art(
-                film,
-                146,
-                119,
-                self.grid_motion.opacity().min(self.screen_motion.opacity()),
-            ))
-            .build();
-        Column::new()
-            .stretch()
-            .spacing(7)
-            .padding(8)
-            .rounded(13)
-            .background(CARD)
-            .outline(LINE)
-            .child(cover)
-            .child(label(theme, film.title, 15.0, INK, FontWeight::Bold))
-            .child(label(
-                theme,
-                film.duration,
-                12.0,
-                MUTED,
-                FontWeight::Regular,
-            ))
-            .child(self.save_button(index))
-            .build()
-    }
-
-    fn save_button(&self, index: usize) -> View {
-        let selected = self.saved[index];
-        let progress = self.save_motion[index].map_or(if selected { 255 } else { 0 }, |motion| {
-            (motion.value() >> 8) as u8
-        });
-        Button::new(if selected { "Guardada" } else { "Guardar" })
-            .id(ButtonId(SAVE + index as u64))
-            .text_color(if progress > 145 { DARK } else { INK })
-            .background(PILL.mix(ACCENT, progress))
-            .padding(8)
-            .rounded(12)
-            .build()
+        let cover_opacity = self.grid_motion.opacity().min(self.screen_motion.opacity());
+        ui! {
+            Column {
+                stretch: true,
+                spacing: 7.0,
+                padding: 8.0,
+                rounded: 13.0,
+                background: CARD,
+                outline: LINE,
+                Button("") {
+                    id: ButtonId(OPEN + index as u64),
+                    background: CARD,
+                    rounded: 13.0,
+                    art(film, 146, 119, cover_opacity) {}
+                }
+                label(theme, film.title, 15.0, INK, FontWeight::Bold) {}
+                label(theme, film.duration, 12.0, MUTED, FontWeight::Regular) {}
+                save_button(self, index) {}
+            }
+        }
     }
 
     fn details(&self, theme: &MaterialTheme, index: usize) -> View {
         let film = &FILMS[index];
-        Column::new()
-            .stretch()
-            .padding(14)
-            .spacing(13)
-            .child(control(ButtonId(5), "Volver al catálogo", false))
-            .child(art(film, 400, 210, self.screen_motion.opacity()))
-            .child(label(theme, film.genre, 13.0, ACCENT, FontWeight::Bold))
-            .child(label(theme, film.title, 33.0, INK, FontWeight::Bold))
-            .child(label(
-                theme,
-                format!("{}  ·  {}", film.rating, film.duration),
-                16.0,
-                MUTED,
-                FontWeight::Medium,
-            ))
-            .child(
-                kairux::widgets::Text::new(film.synopsis)
-                    .size(16.0)
-                    .color(INK)
-                    .wrap(TextWrap::Word),
-            )
-            .child(self.save_button(index))
-            .build()
+        let opacity = self.screen_motion.opacity();
+        ui! {
+            Column {
+                stretch: true,
+                padding: 14.0,
+                spacing: 13.0,
+                Button("Volver al catálogo") {
+                    id: ButtonId(5),
+                    text_color: INK,
+                    background: PILL,
+                    rounded: 12.0,
+                    padding: 9.0
+                }
+                art(film, 400, 210, opacity) {}
+                label(theme, film.genre, 13.0, ACCENT, FontWeight::Bold) {}
+                label(theme, film.title, 33.0, INK, FontWeight::Bold) {}
+                label(theme, format!("{}  ·  {}", film.rating, film.duration), 16.0, MUTED, FontWeight::Medium) {}
+                Text(film.synopsis) {
+                    font_size: 16.0,
+                    color: INK,
+                    wrap: TextWrap::Word
+                }
+                save_button(self, index) {}
+            }
+        }
     }
 }
 
@@ -316,26 +270,31 @@ impl Application for App {
             } else {
                 format!("Mi lista · {saved_count}")
             };
-            let footer = Row::new()
-                .padding(11)
-                .spacing(9)
-                .background(CARD)
-                .child(
-                    control(
-                        ButtonId(1),
-                        "Explorar",
-                        !self.library && self.detail.is_none(),
-                    )
-                    .flex(1),
-                )
-                .child(
-                    control(
-                        ButtonId(2),
-                        &nav_label,
-                        self.library && self.detail.is_none(),
-                    )
-                    .flex(1),
-                );
+            let explore_selected = !self.library && self.detail.is_none();
+            let library_selected = self.library && self.detail.is_none();
+            let footer = ui! {
+                Row {
+                    padding: 11.0,
+                    spacing: 9.0,
+                    background: CARD,
+                    Button("Explorar") {
+                        id: ButtonId(1),
+                        text_color: if explore_selected { DARK } else { INK },
+                        background: if explore_selected { ACCENT } else { PILL },
+                        rounded: 12.0,
+                        padding: 9.0,
+                        flex: 1
+                    }
+                    Button(nav_label) {
+                        id: ButtonId(2),
+                        text_color: if library_selected { DARK } else { INK },
+                        background: if library_selected { ACCENT } else { PILL },
+                        rounded: 12.0,
+                        padding: 9.0,
+                        flex: 1
+                    }
+                }
+            };
             let body = Column::new().stretch().child(scroll).child(footer).build();
             let top = AppBar::new()
                 .height(29)
@@ -394,6 +353,48 @@ impl Application for App {
         }
         TickOutcome::new(active, active)
     }
+}
+
+/// Save toggle for one film (custom-function node in `ui!`).
+fn save_button(app: &App, index: usize) -> View {
+    let selected = app.saved[index];
+    let progress = app.save_motion[index].map_or(if selected { 255 } else { 0 }, |motion| {
+        (motion.value() >> 8) as u8
+    });
+    ui! {
+        Button(if selected { "Guardada" } else { "Guardar" }) {
+            id: ButtonId(SAVE + index as u64),
+            text_color: if progress > 145 { DARK } else { INK },
+            background: PILL.mix(ACCENT, progress),
+            padding: 8.0,
+            rounded: 12.0
+        }
+    }
+}
+
+/// Genre filter row (responsive `row_or_column` stays a
+/// builder helper: `ui!` has no registered equivalent).
+fn filters(filter: Option<&'static str>) -> View {
+    kairux::row_or_column([
+        control(ButtonId(10), "Todas", filter.is_none()),
+        control(ButtonId(11), "Ciencia ficción", filter == Some("Ciencia ficción")),
+        control(ButtonId(12), "Suspenso", filter == Some("Suspenso")),
+        control(ButtonId(13), "Aventura", filter == Some("Aventura")),
+    ])
+    .gap(5)
+}
+
+/// One two-card grid row (dynamic chunking stays in Rust;
+/// cards themselves are `ui!` declarations via `App::card`).
+fn grid_row(app: &App, theme: &MaterialTheme, pair: &[(usize, &Film)]) -> View {
+    let mut cards: Vec<_> = pair
+        .iter()
+        .map(|&(index, film)| app.card(theme, index, film).flex(1))
+        .collect();
+    if pair.len() == 1 {
+        cards.push(Column::new().flex(1).build());
+    }
+    kairux::row_or_column(cards).gap(10)
 }
 
 fn art(film: &Film, width: usize, height: usize, opacity: u8) -> View {
