@@ -1,15 +1,20 @@
-//! Discord Kairux — cliente nativo de referencia (Fase 07A).
+//! Discord Kairux — native reference client (Phases 07A/07B).
 //!
-//! Interfaz inspirada en la distribución funcional de
-//! Discord construida solo con la API pública de Kairux y
-//! el sistema de Design Tokens (07A): los mismos widgets
-//! conmutan entre Discord oscuro/claro y el tema Kairux,
-//! con acento, escala tipográfica, espaciado y radios
-//! configurables sin reconstruir la estructura. Los mensajes
-//! son datos locales de demostración enviados a través de
-//! `DiscordGateway` (ver `gateway.rs`); la integración
-//! oficial OAuth2/REST/Gateway queda preparada detrás de
-//! ese trait, sin llamadas de red en esta fase.
+//! A Discord-style functional layout built only with the
+//! public Kairux API: design tokens (07A) plus declarative
+//! styles, variants and control templates (07B). The same
+//! widgets switch between Discord dark/light, the Kairux
+//! theme and a minimal theme, with accent, font scale,
+//! spacing and radius configurable without rebuilding the
+//! structure. Reusable app components (ServerItem,
+//! ChannelItem, MessageItem, MemberItem, MessageComposer,
+//! settings buttons) live below; framework-level controls
+//! stay in Kairux. Icons are drawn with the Canvas engine
+//! (`CustomPaint`), never emoji glyphs. Messages are local
+//! demo data sent through `DiscordGateway` (see
+//! `gateway.rs`); the official OAuth2/REST/Gateway
+//! integration is prepared behind that trait, with no
+//! network calls in this phase.
 
 #[path = "gateway.rs"]
 mod gateway;
@@ -21,11 +26,11 @@ use kairux::editing::{
 use kairux::material::{MaterialApp, MaterialTheme, Scaffold};
 use kairux::typography::{FontFamily, FontManager, TextStyle};
 use kairux::widgets::{
-    Avatar, BuildContext, Column, Custom, PointerPhase, Row, Text, VerticalScroll, Widget,
-    WidgetKey,
+    Avatar, Badge, BuildContext, Button, Column, ComponentVariant, ControlState, Custom, ListTile,
+    PointerPhase, Row, Text, VerticalScroll, Widget, WidgetKey,
 };
 use kairux::{
-    ButtonId, Color, CustomPaint, Paint, PaintSink, Point, Rect, ScrollId, View,
+    ButtonId, Color, CustomPaint, Paint, PaintSink, Path, Point, Rect, ScrollId, View,
     app::{AppConfig, Application},
 };
 
@@ -42,10 +47,10 @@ const SPACING_ID: ButtonId = ButtonId(505);
 const RADIUS_ID: ButtonId = ButtonId(506);
 
 const ACCENTS: [Color; 4] = [
-    Color(88, 101, 242),  // blurple
-    Color(46, 164, 79),   // verde
-    Color(235, 69, 158),  // fuchsia
-    Color(240, 120, 40),  // naranja
+    Color(88, 101, 242), // blurple
+    Color(46, 164, 79),  // verde
+    Color(235, 69, 158), // fuchsia
+    Color(240, 120, 40), // naranja
 ];
 const FONT_SCALES: [f32; 3] = [1.0, 0.9, 1.15];
 const SPACING_SCALES: [f32; 3] = [1.0, 0.75, 1.3];
@@ -135,9 +140,24 @@ fn demo_messages() -> Vec<Vec<Vec<Message>>> {
                 "Bienvenido al servidor de demostración. Los mensajes son locales.",
             )],
             vec![
-                msg("Ana", Color(235, 69, 158), "hoy 10:02", "Hola a todos, ¿qué tal va el motor gráfico?"),
-                msg("Luis", Color(46, 164, 79), "hoy 10:05", "Muy bien, acabo de probar la cobertura GPU nativa."),
-                msg("Marta", Color(240, 120, 40), "hoy 10:11", "Los tokens de diseño nuevos se notan un montón en el cliente."),
+                msg(
+                    "Ana",
+                    Color(235, 69, 158),
+                    "hoy 10:02",
+                    "Hola a todos, ¿qué tal va el motor gráfico?",
+                ),
+                msg(
+                    "Luis",
+                    Color(46, 164, 79),
+                    "hoy 10:05",
+                    "Muy bien, acabo de probar la cobertura GPU nativa.",
+                ),
+                msg(
+                    "Marta",
+                    Color(240, 120, 40),
+                    "hoy 10:11",
+                    "Los tokens de diseño nuevos se notan un montón en el cliente.",
+                ),
             ],
             vec![msg(
                 "Ana",
@@ -309,11 +329,9 @@ fn apply_composer_edit(state: &mut ChatState, event: &EditEvent) -> bool {
         } => state
             .controller
             .delete_surrounding_text_utf16(*before_utf16, *after_utf16),
-        EditEvent::ImeDeleteSurroundingCodePoints { before, after } => {
-            state
-                .controller
-                .delete_surrounding_text_in_code_points(*before, *after)
-        }
+        EditEvent::ImeDeleteSurroundingCodePoints { before, after } => state
+            .controller
+            .delete_surrounding_text_in_code_points(*before, *after),
     };
     changed
 }
@@ -371,6 +389,292 @@ impl CustomPaint for ComposerPaint {
     }
 }
 
+/// Speaker icon drawn with the Canvas engine (no emoji
+/// glyphs): body, cone and two sound arcs in a 20x20 box.
+struct SpeakerIconPaint {
+    color: Color,
+}
+
+impl SpeakerIconPaint {
+    fn view(color: Color) -> View {
+        Custom::from_paint(Self { color }).build()
+    }
+}
+
+impl CustomPaint for SpeakerIconPaint {
+    fn measure(&self) -> (usize, usize) {
+        (20, 20)
+    }
+
+    fn paint(&self, canvas: &mut dyn PaintSink) {
+        let fill = Paint::solid(self.color);
+        canvas.draw_rect(Rect::new(2.0, 7.0, 5.0, 6.0), &fill);
+        let mut cone = Path::new();
+        cone.move_to(Point::new(7.0, 7.0));
+        cone.line_to(Point::new(13.0, 3.0));
+        cone.line_to(Point::new(13.0, 17.0));
+        cone.line_to(Point::new(7.0, 13.0));
+        cone.close();
+        canvas.draw_path(&cone, &fill);
+        let arc = Paint::stroke(self.color, 1.6);
+        canvas.draw_ellipse(Point::new(14.0, 10.0), 3.0, 4.0, &arc);
+        canvas.draw_ellipse(Point::new(14.5, 10.0), 5.5, 7.0, &arc);
+    }
+}
+
+/// Gear icon drawn with the Canvas engine: six teeth around
+/// a ring with a punched center, in a 20x20 box.
+struct GearIconPaint {
+    color: Color,
+    hole: Color,
+}
+
+impl GearIconPaint {
+    fn view(color: Color, hole: Color) -> View {
+        Custom::from_paint(Self { color, hole }).build()
+    }
+}
+
+impl CustomPaint for GearIconPaint {
+    fn paint(&self, canvas: &mut dyn PaintSink) {
+        let fill = Paint::solid(self.color);
+        for index in 0..6 {
+            canvas.save();
+            canvas.translate(kairux::Vector::new(10.0, 10.0));
+            canvas.rotate(index as f32 * std::f32::consts::PI / 3.0);
+            canvas.draw_rounded_rect(Rect::new(-1.8, -9.5, 3.6, 5.0), 1.2, &fill);
+            canvas.restore();
+        }
+        canvas.draw_circle(Point::new(10.0, 10.0), 5.6, &fill);
+        canvas.draw_circle(Point::new(10.0, 10.0), 2.2, &Paint::solid(self.hole));
+    }
+
+    fn measure(&self) -> (usize, usize) {
+        (20, 20)
+    }
+}
+
+fn discord_avatar(initials: impl Into<String>, color: Color, size: usize) -> View {
+    Avatar::new(initials)
+        .size(size)
+        .background(color)
+        .text_color(Color(255, 255, 255))
+        .build()
+}
+
+/// Server rail entry: a circular avatar; the selected server
+/// carries the Primary variant ring, others stay Ghost.
+fn server_item(theme: &MaterialTheme, server: &Server, index: usize, selected: bool) -> View {
+    let size = (theme.tokens.component.avatar_size + 4) as usize;
+    let variant = if selected {
+        ComponentVariant::Primary
+    } else {
+        ComponentVariant::Ghost
+    };
+    Button::new(server.initials.clone())
+        .id(ButtonId(SERVER_BASE + index as u64))
+        .variant_with_theme(theme, variant)
+        .state(ControlState::new().selected(selected))
+        .child(discord_avatar(server.initials.clone(), server.color, size))
+        .rounded(theme.tokens.shape.full)
+        .padding(2)
+        .build()
+}
+
+/// Channel sidebar entry. Text channels get a "#" leading
+/// slot; voice channels get the Canvas speaker icon. The
+/// selected channel resolves Secondary + selected state.
+fn channel_item(theme: &MaterialTheme, channel: &Channel, index: usize, selected: bool) -> View {
+    let spacing_sm = theme.tokens.spacing.sm.round() as usize;
+    let icon_color = if selected {
+        theme.colors.on_primary_container
+    } else {
+        theme.colors.on_surface_variant
+    };
+    let leading = if channel.voice {
+        SpeakerIconPaint::view(icon_color)
+    } else {
+        theme
+            .styled_text("#", theme.typography.body, icon_color)
+            .build()
+    };
+    let mut button = Button::new(channel.name.clone())
+        .id(ButtonId(CHANNEL_BASE + index as u64))
+        .leading(leading)
+        .padding(spacing_sm)
+        .rounded(theme.tokens.shape.small)
+        .stretch();
+    button = if selected {
+        button
+            .variant_with_theme(theme, ComponentVariant::Secondary)
+            .state(ControlState::new().selected(true))
+    } else {
+        button.themed(theme).text_color(theme.colors.on_surface)
+    };
+    if channel.name == "general" && !channel.voice {
+        button = button.trailing(Badge::count(3));
+    }
+    button.build()
+}
+
+/// Compact channel chip for the narrow (phone) layout.
+fn channel_chip(theme: &MaterialTheme, channel: &Channel, index: usize, selected: bool) -> View {
+    let variant = if selected {
+        ComponentVariant::Secondary
+    } else {
+        ComponentVariant::Ghost
+    };
+    Button::new(format!("# {}", channel.name))
+        .id(ButtonId(CHANNEL_BASE + index as u64))
+        .variant_with_theme(theme, variant)
+        .state(ControlState::new().selected(selected))
+        .padding(theme.tokens.spacing.sm.round() as usize)
+        .build()
+}
+
+/// Message history entry built on `ListTile`: avatar leading,
+/// author/time title, wrapped content subtitle.
+fn message_item(theme: &MaterialTheme, message: &Message) -> View {
+    let initials: String = message.author.chars().take(2).collect();
+    ListTile::new()
+        .leading(discord_avatar(
+            initials,
+            message.color,
+            theme.tokens.component.avatar_size,
+        ))
+        .title(
+            Row::new()
+                .spacing(theme.tokens.spacing.sm.round() as usize)
+                .child(theme.styled_text(
+                    message.author.clone(),
+                    theme.typography.label,
+                    message.color,
+                ))
+                .child(theme.styled_text(
+                    message.time.clone(),
+                    theme.typography.supporting,
+                    theme.colors.on_surface_variant,
+                ))
+                .build(),
+        )
+        .subtitle(
+            Text::new(message.content.clone())
+                .style(theme.typography.body)
+                .color(theme.colors.on_surface)
+                .font_family(theme.typography.family.clone())
+                .wrap(kairux::typography::TextWrap::Word),
+        )
+        .themed(theme)
+        .build()
+}
+
+/// Member list entry; offline members render inert through
+/// the disabled state of the tile.
+fn member_item(theme: &MaterialTheme, member: &Member) -> View {
+    let initials: String = member.name.chars().take(2).collect();
+    let bg = if member.online {
+        member.role_color
+    } else {
+        Color(110, 112, 120)
+    };
+    let mut tile = ListTile::new()
+        .leading(discord_avatar(initials, bg, 32))
+        .title(theme.styled_text(
+            member.name.clone(),
+            theme.typography.body,
+            member.role_color,
+        ))
+        .enabled(member.online)
+        .themed(theme);
+    if !member.activity.is_empty() {
+        tile = tile.subtitle(
+            Text::new(member.activity.clone())
+                .style(theme.typography.supporting)
+                .color(theme.colors.on_surface_variant)
+                .font_family(theme.typography.family.clone())
+                .wrap(kairux::typography::TextWrap::Word),
+        );
+    }
+    tile.build()
+}
+
+/// Current-user row at the foot of the channel sidebar.
+fn user_panel(theme: &MaterialTheme) -> View {
+    Row::new()
+        .spacing(theme.tokens.spacing.sm.round() as usize)
+        .child(discord_avatar(
+            "Tú",
+            theme.colors.primary,
+            theme.tokens.component.avatar_size,
+        ))
+        .child(
+            Column::new()
+                .child(theme.styled_text("Tú", theme.typography.body, theme.colors.on_surface))
+                .child(theme.styled_text(
+                    "en línea",
+                    theme.typography.supporting,
+                    theme.colors.on_surface_variant,
+                ))
+                .build(),
+        )
+        .build()
+}
+
+/// Message composer: the custom Canvas field inside the
+/// framework Button (identity and padding explicit). Focus,
+/// pointer and IME bindings stay in `build_with_context`.
+fn message_composer(
+    theme: &MaterialTheme,
+    channel_name: &str,
+    text: String,
+    cursor_x: f32,
+    style: TextStyle,
+    family: FontFamily,
+    width: usize,
+    height: usize,
+) -> View {
+    Button::new("")
+        .id(COMPOSER_ID)
+        .child(
+            Custom::from_paint(ComposerPaint {
+                width,
+                height,
+                text,
+                placeholder: if width < 170 {
+                    format!("#{channel_name}")
+                } else {
+                    format!("Mensaje a #{channel_name}")
+                },
+                cursor_x: Some(cursor_x),
+                style,
+                family,
+                bg: theme.colors.elevated,
+                fg: theme.colors.on_surface,
+                caret: theme.colors.primary,
+                placeholder_color: theme.colors.on_surface_variant,
+                radius: theme.tokens.shape.medium,
+            })
+            .build(),
+        )
+        .background(theme.colors.elevated)
+        .padding(0)
+        .build()
+}
+
+/// Settings/appearance button in a given variant.
+fn settings_button(
+    theme: &MaterialTheme,
+    id: ButtonId,
+    label: String,
+    variant: ComponentVariant,
+) -> View {
+    Button::new(label)
+        .id(id)
+        .variant_with_theme(theme, variant)
+        .padding(theme.tokens.spacing.sm.round() as usize)
+        .build()
+}
+
 fn discord_dark() -> MaterialTheme {
     MaterialTheme::dark().derived(|theme| {
         theme.colors.surface = Color(30, 31, 34);
@@ -401,6 +705,101 @@ fn discord_light() -> MaterialTheme {
     })
 }
 
+/// Minimalist preset: monochrome surfaces, square corners,
+/// no elevation, compact spacing.
+fn minimal_theme() -> MaterialTheme {
+    MaterialTheme::light().derived(|theme| {
+        theme.colors.surface = Color(250, 250, 250);
+        theme.colors.elevated = Color(255, 255, 255);
+        theme.colors.on_surface = Color(24, 24, 24);
+        theme.colors.on_surface_variant = Color(110, 110, 110);
+        theme.colors.primary = Color(24, 24, 24);
+        theme.colors.on_primary = Color(255, 255, 255);
+        theme.colors.primary_container = Color(235, 235, 235);
+        theme.colors.on_primary_container = Color(24, 24, 24);
+        theme.colors.secondary_container = Color(240, 240, 240);
+        theme.colors.on_secondary_container = Color(24, 24, 24);
+        theme.tokens.shape.small = 2;
+        theme.tokens.shape.medium = 4;
+        theme.tokens.shape.large = 6;
+        theme.tokens.elevation.card = 0;
+        theme.tokens.elevation.raised = 0;
+        theme.tokens.spacing.md = 12.0;
+    })
+}
+
+/// Appearance settings panel. Built inside a derived
+/// subtree theme of the build context (the panel surface
+/// follows the surface role), with one settings button per
+/// variant. All controls keep the same behavior across
+/// presets; only tokens/roles change.
+fn appearance_panel(
+    ctx: &mut BuildContext,
+    preset_label: &str,
+    accent_label: &str,
+    font_scale: f32,
+    spacing_scale: f32,
+    radius_scale: f32,
+) -> View {
+    ctx.with_derived_theme(
+        |theme| {
+            theme.colors.elevated = theme.colors.surface;
+        },
+        |ctx| {
+            let theme = ctx.theme().clone();
+            let pad = |value: f32| value.round() as usize;
+            Column::new()
+                .spacing(pad(theme.tokens.spacing.sm))
+                .padding(pad(theme.tokens.spacing.md))
+                .child(theme.styled_text(
+                    "Apariencia",
+                    theme.typography.title,
+                    theme.colors.on_surface,
+                ))
+                .child(settings_button(
+                    &theme,
+                    PRESET_ID,
+                    format!("Tema: {preset_label}"),
+                    ComponentVariant::Primary,
+                ))
+                .child(settings_button(
+                    &theme,
+                    ACCENT_ID,
+                    format!("Acento: {accent_label}"),
+                    ComponentVariant::Secondary,
+                ))
+                .child(settings_button(
+                    &theme,
+                    FONT_ID,
+                    format!("Fuente: ×{font_scale}"),
+                    ComponentVariant::Ghost,
+                ))
+                .child(settings_button(
+                    &theme,
+                    SPACING_ID,
+                    format!("Espaciado: ×{spacing_scale}"),
+                    ComponentVariant::Secondary,
+                ))
+                .child(settings_button(
+                    &theme,
+                    RADIUS_ID,
+                    format!("Radio: ×{radius_scale}"),
+                    ComponentVariant::Danger,
+                ))
+                .child(
+                    Text::new(
+                        "Los mismos componentes y templates, otra identidad: variantes y tokens.",
+                    )
+                    .style(theme.typography.supporting)
+                    .color(theme.colors.on_surface_variant)
+                    .font_family(theme.typography.family.clone())
+                    .wrap(kairux::typography::TextWrap::Word),
+                )
+                .build()
+        },
+    )
+}
+
 pub(crate) struct App {
     preset: usize,
     accent_idx: usize,
@@ -428,6 +827,7 @@ impl App {
         let mut theme = match self.preset {
             1 => discord_light(),
             2 => MaterialTheme::light(),
+            3 => minimal_theme(),
             _ => discord_dark(),
         };
         if self.accent_idx > 0 {
@@ -446,12 +846,10 @@ impl App {
             theme.tokens.component.card_padding =
                 (theme.tokens.component.card_padding as f32 * spacing).round() as usize;
             let radius = RADIUS_SCALES[self.radius_idx];
-            theme.tokens.shape.small =
-                (theme.tokens.shape.small as f32 * radius).round() as usize;
+            theme.tokens.shape.small = (theme.tokens.shape.small as f32 * radius).round() as usize;
             theme.tokens.shape.medium =
                 (theme.tokens.shape.medium as f32 * radius).round() as usize;
-            theme.tokens.shape.large =
-                (theme.tokens.shape.large as f32 * radius).round() as usize;
+            theme.tokens.shape.large = (theme.tokens.shape.large as f32 * radius).round() as usize;
         });
         theme
     }
@@ -460,6 +858,7 @@ impl App {
         match self.preset {
             1 => "Discord claro",
             2 => "Kairux",
+            3 => "Minimalista",
             _ => "Discord oscuro",
         }
     }
@@ -482,20 +881,32 @@ impl Application for App {
 
     fn build_with_context(&self, _theme: &MaterialTheme, ctx: &mut BuildContext) -> View {
         let theme = self.build_theme();
+        // Root theme for ctx-based components and subtree
+        // derivations (appearance panel).
+        ctx.set_theme(theme.clone());
         let dims = ctx.diagnostics();
         let logical_w = dims.logical_width as f32;
         let logical_h = dims.logical_height as f32;
         let chat_key = WidgetKey::new("discord-client", "chat");
 
         // --- Claim state, compute composer geometry, snapshot. ---
-        let (servers, messages, server_idx, channel_idx, composer_text, cursor_x, style, family, notice) = {
+        let (
+            servers,
+            messages,
+            server_idx,
+            channel_idx,
+            composer_text,
+            cursor_x,
+            style,
+            family,
+            notice,
+        ) = {
             let state = ctx.state::<ChatState>(&chat_key, ChatState::new);
             let (server, channel) = state.current_channel();
             state.server = server;
             state.channel = channel;
             let sanitized = sanitize_single_line(state.controller.text());
-            let geometry =
-                layout_geometry(&state.fonts, &state.family, &sanitized, &state.style());
+            let geometry = layout_geometry(&state.fonts, &state.family, &sanitized, &state.style());
             state.geometry = geometry.as_ref().ok().cloned();
             let cursor_x = geometry
                 .as_ref()
@@ -623,27 +1034,18 @@ impl Application for App {
         // --- Server rail ---
         let mut rail_children = vec![theme.text("Kairux")];
         for (index, server) in servers.iter().enumerate() {
-            let selected = index == server_idx;
-            let avatar = Avatar::new(server.initials.clone())
-                .size((theme.tokens.component.avatar_size + 4) as usize)
-                .background(server.color)
-                .text_color(Color(255, 255, 255))
-                .build();
-            rail_children.push(
-                kairux::button(ButtonId(SERVER_BASE + index as u64), avatar)
-                    .background(if selected {
-                        theme.colors.primary
-                    } else {
-                        theme.colors.elevated
-                    })
-                    .rounded(theme.tokens.shape.full)
-                    .padding(2),
-            );
+            rail_children.push(server_item(&theme, server, index, index == server_idx));
         }
         rail_children.push(
-            theme
-                .filled_tonal_button(SETTINGS_ID, "Ajustes")
-                .padding(pad(spacing.sm)),
+            Button::new("Ajustes")
+                .id(SETTINGS_ID)
+                .variant_with_theme(&theme, ComponentVariant::Secondary)
+                .leading(GearIconPaint::view(
+                    theme.colors.on_secondary_container,
+                    theme.colors.secondary_container,
+                ))
+                .padding(pad(spacing.sm))
+                .build(),
         );
         let rail = Column::new()
             .spacing(pad(spacing.md))
@@ -670,63 +1072,9 @@ impl Application for App {
                 ));
             }
             let selected = index == channel_idx && !channel.voice;
-            let label = if channel.voice {
-                channel.name.clone()
-            } else {
-                format!("# {}", channel.name)
-            };
-            sidebar_children.push(
-                kairux::button(
-                    ButtonId(CHANNEL_BASE + index as u64),
-                    Row::new()
-                        .spacing(pad(spacing.sm))
-                        .child(theme.styled_text(
-                            label,
-                            theme.typography.body,
-                            if selected {
-                                theme.colors.on_primary_container
-                            } else {
-                                theme.colors.on_surface
-                            },
-                        ))
-                        .build(),
-                )
-                .background(if selected {
-                    theme.colors.primary_container
-                } else {
-                    theme.colors.surface
-                })
-                .rounded(theme.tokens.shape.small)
-                .padding(pad(spacing.sm))
-                .stretch(),
-            );
+            sidebar_children.push(channel_item(&theme, channel, index, selected));
         }
-        sidebar_children.push(
-            Row::new()
-                .spacing(pad(spacing.sm))
-                .child(
-                    Avatar::new("Tú")
-                        .size(theme.tokens.component.avatar_size)
-                        .background(theme.colors.primary)
-                        .text_color(theme.colors.on_primary)
-                        .build(),
-                )
-                .child(
-                    Column::new()
-                        .child(theme.styled_text(
-                            "Tú",
-                            theme.typography.body,
-                            theme.colors.on_surface,
-                        ))
-                        .child(theme.styled_text(
-                            "en línea",
-                            theme.typography.supporting,
-                            theme.colors.on_surface_variant,
-                        ))
-                        .build(),
-                )
-                .build(),
-        );
+        sidebar_children.push(user_panel(&theme));
         // Narrow (phone) layout: the channel sidebar is
         // replaced by a chip row over the messages so the
         // main column keeps a usable width at 393px.
@@ -756,8 +1104,12 @@ impl Application for App {
             0
         };
         let settings_w = if self.show_settings { 252usize } else { 0 };
-        let composer_w = (logical_w - 76.0 - sidebar_width as f32 - members_w as f32
-            - settings_w as f32 - 210.0)
+        let composer_w = (logical_w
+            - 76.0
+            - sidebar_width as f32
+            - members_w as f32
+            - settings_w as f32
+            - 210.0)
             .max(120.0) as usize;
         let messages_h = (logical_h - 330.0).max(120.0) as usize;
         let composer_h = (theme.tokens.component.touch_target + 8) as usize;
@@ -767,53 +1119,7 @@ impl Application for App {
             message_views.push(theme.text("Canal de voz (demo sin audio)"));
         } else {
             for message in &messages {
-                message_views.push(
-                    Row::new()
-                        .spacing(pad(spacing.md))
-                        .child(
-                            Avatar::new(
-                                message
-                                    .author
-                                    .chars()
-                                    .take(2)
-                                    .collect::<String>(),
-                            )
-                            .size(theme.tokens.component.avatar_size)
-                            .background(message.color)
-                            .text_color(Color(255, 255, 255))
-                            .build(),
-                        )
-                        .child(
-                            Column::new()
-                                .flex(1)
-                                .spacing(2)
-                                .child(
-                                    Row::new()
-                                        .spacing(pad(spacing.sm))
-                                        .child(theme.styled_text(
-                                            message.author.clone(),
-                                            theme.typography.label,
-                                            message.color,
-                                        ))
-                                        .child(theme.styled_text(
-                                            message.time.clone(),
-                                            theme.typography.supporting,
-                                            theme.colors.on_surface_variant,
-                                        ))
-                                        .build(),
-                                )
-                                .child(
-                                    Text::new(message.content.clone())
-                                        .style(theme.typography.body)
-                                        .color(theme.colors.on_surface)
-                                        .font_family(theme.typography.family.clone())
-                                        .wrap(kairux::typography::TextWrap::Word)
-                                        .build(),
-                                )
-                                .build(),
-                        )
-                        .build(),
-                );
+                message_views.push(message_item(&theme, message));
             }
             if messages.is_empty() {
                 message_views.push(theme.text("Sin mensajes todavía. ¡Escribe el primero!"));
@@ -830,15 +1136,25 @@ impl Application for App {
                         theme.typography.title,
                         theme.colors.on_surface,
                     ))
-                    .child(theme.styled_text(
-                        channel.topic.clone(),
-                        theme.typography.supporting,
-                        theme.colors.on_surface_variant,
-                    ))
                     .child(if narrow {
                         theme.text("").build()
                     } else {
-                        theme.filled_tonal_button(MEMBERS_ID, "Miembros")
+                        kairux::widgets::Expanded::new(
+                            Text::new(channel.topic.clone())
+                                .style(theme.typography.supporting)
+                                .color(theme.colors.on_surface_variant)
+                                .font_family(theme.typography.family.clone())
+                                .wrap(kairux::typography::TextWrap::Word),
+                        )
+                        .build()
+                    })
+                    .child(if narrow {
+                        theme.text("").build()
+                    } else {
+                        Button::new("Miembros")
+                            .id(MEMBERS_ID)
+                            .variant_with_theme(&theme, ComponentVariant::Ghost)
+                            .build()
                     })
                     .build(),
             )
@@ -848,28 +1164,7 @@ impl Application for App {
                     if channel.voice {
                         continue;
                     }
-                    let selected = index == channel_idx;
-                    chips.push(
-                        kairux::button(
-                            ButtonId(CHANNEL_BASE + index as u64),
-                            theme.styled_text(
-                                format!("# {}", channel.name),
-                                theme.typography.label,
-                                if selected {
-                                    theme.colors.on_primary_container
-                                } else {
-                                    theme.colors.on_surface
-                                },
-                            ),
-                        )
-                        .background(if selected {
-                            theme.colors.primary_container
-                        } else {
-                            theme.colors.elevated
-                        })
-                        .rounded(theme.tokens.shape.small)
-                        .padding(pad(spacing.sm)),
-                    );
+                    chips.push(channel_chip(&theme, channel, index, index == channel_idx));
                 }
                 Row::new().spacing(pad(spacing.sm)).children(chips).build()
             } else {
@@ -881,20 +1176,9 @@ impl Application for App {
                     .child(
                         VerticalScroll::new(ScrollId(88))
                             .child(
-                                kairux::widgets::SizedBox::new()
-                                    .width((logical_w
-                                        - 76.0
-                                        - sidebar_width as f32
-                                        - members_w as f32
-                                        - settings_w as f32
-                                        - 96.0)
-                                        .max(140.0) as usize)
-                                    .child(
-                                        Column::new()
-                                            .spacing(pad(spacing.md))
-                                            .children(message_views)
-                                            .build(),
-                                    )
+                                Column::new()
+                                    .spacing(pad(spacing.md))
+                                    .children(message_views)
                                     .build(),
                             )
                             .build(),
@@ -907,81 +1191,51 @@ impl Application for App {
             .child(
                 Row::new()
                     .spacing(pad(spacing.sm))
+                    .child(message_composer(
+                        &theme,
+                        &channel.name,
+                        composer_text.clone(),
+                        cursor_x,
+                        style,
+                        family.clone(),
+                        composer_w,
+                        composer_h,
+                    ))
                     .child(
-                        kairux::button(
-                            COMPOSER_ID,
-                            Custom::from_paint(ComposerPaint {
-                                width: composer_w,
-                                height: composer_h,
-                                text: composer_text.clone(),
-                                placeholder: format!("Enviar mensaje a #{}", channel.name),
-                                cursor_x: Some(cursor_x),
-                                style,
-                                family: family.clone(),
-                                bg: theme.colors.elevated,
-                                fg: theme.colors.on_surface,
-                                caret: theme.colors.primary,
-                                placeholder_color: theme.colors.on_surface_variant,
-                                radius: theme.tokens.shape.medium,
-                            })
+                        Button::new("Enviar")
+                            .id(SEND_ID)
+                            .variant_with_theme(&theme, ComponentVariant::Primary)
                             .build(),
-                        )
-                        .padding(0),
                     )
-                    .child(theme.filled_tonal_button(SEND_ID, "Enviar"))
                     .build(),
             )
-            .child(theme.text(notice.unwrap_or_else(|| {
-                "Datos locales de demostración · sin conexión a Discord".to_string()
-            })))
+            .child(
+                Text::new(notice.unwrap_or_else(|| {
+                    "Datos locales de demostración · sin conexión a Discord".to_string()
+                }))
+                .style(theme.typography.supporting)
+                .color(theme.colors.on_surface_variant)
+                .font_family(theme.typography.family.clone())
+                .wrap(kairux::typography::TextWrap::Word),
+            )
             .build();
         let main_column = main_column.flex(1);
 
         // --- Right panel: settings or members ---
         let right_panel = if self.show_settings {
-            let settings = Column::new()
-                .spacing(pad(spacing.sm))
-                .padding(pad(spacing.md))
-                .child(theme.styled_text(
-                    "Apariencia",
-                    theme.typography.title,
-                    theme.colors.on_surface,
-                ))
-                .child(theme.filled_tonal_button(
-                    PRESET_ID,
-                    format!("Tema: {}", self.preset_label()),
-                ))
-                .child(theme.filled_tonal_button(
-                    ACCENT_ID,
-                    format!(
-                        "Acento: {}",
-                        if self.accent_idx == 0 {
-                            "del tema".to_string()
-                        } else {
-                            ["Blurple", "Verde", "Fuchsia", "Naranja"][self.accent_idx - 1]
-                                .to_string()
-                        }
-                    ),
-                ))
-                .child(theme.filled_tonal_button(
-                    FONT_ID,
-                    format!(
-                        "Fuente: ×{}",
-                        FONT_SCALES[self.font_idx]
-                    ),
-                ))
-                .child(theme.filled_tonal_button(
-                    SPACING_ID,
-                    format!("Espaciado: ×{}", SPACING_SCALES[self.spacing_idx]),
-                ))
-                .child(theme.filled_tonal_button(
-                    RADIUS_ID,
-                    format!("Radio: ×{}", RADIUS_SCALES[self.radius_idx]),
-                ))
-                .child(theme.text(
-                    "Los mismos widgets, otra identidad: todo sale de los tokens del tema.",
-                ))
-                .build();
+            let accent_label = if self.accent_idx == 0 {
+                "del tema".to_string()
+            } else {
+                ["Blurple", "Verde", "Fuchsia", "Naranja"][self.accent_idx - 1].to_string()
+            };
+            let settings = appearance_panel(
+                ctx,
+                self.preset_label(),
+                &accent_label,
+                FONT_SCALES[self.font_idx],
+                SPACING_SCALES[self.spacing_idx],
+                RADIUS_SCALES[self.radius_idx],
+            );
             Some(
                 kairux::widgets::SizedBox::new()
                     .width(252)
@@ -996,34 +1250,7 @@ impl Application for App {
                 theme.colors.on_surface_variant,
             )];
             for member in demo_members().iter().filter(|m| m.online) {
-                rows.push(
-                    Row::new()
-                        .spacing(pad(spacing.sm))
-                        .child(
-                            Avatar::new(
-                                member.name.chars().take(2).collect::<String>(),
-                            )
-                            .size(32)
-                            .background(member.role_color)
-                            .text_color(Color(255, 255, 255))
-                            .build(),
-                        )
-                        .child(
-                            Column::new()
-                                .child(theme.styled_text(
-                                    member.name.clone(),
-                                    theme.typography.body,
-                                    member.role_color,
-                                ))
-                                .child(theme.styled_text(
-                                    member.activity.clone(),
-                                    theme.typography.supporting,
-                                    theme.colors.on_surface_variant,
-                                ))
-                                .build(),
-                        )
-                        .build(),
-                );
+                rows.push(member_item(&theme, member));
             }
             rows.push(theme.styled_text(
                 "DESCONECTADOS",
@@ -1031,25 +1258,7 @@ impl Application for App {
                 theme.colors.on_surface_variant,
             ));
             for member in demo_members().iter().filter(|m| !m.online) {
-                rows.push(
-                    Row::new()
-                        .spacing(pad(spacing.sm))
-                        .child(
-                            Avatar::new(
-                                member.name.chars().take(2).collect::<String>(),
-                            )
-                            .size(32)
-                            .background(Color(110, 112, 120))
-                            .text_color(Color(255, 255, 255))
-                            .build(),
-                        )
-                        .child(theme.styled_text(
-                            member.name.clone(),
-                            theme.typography.body,
-                            theme.colors.on_surface_variant,
-                        ))
-                        .build(),
-                );
+                rows.push(member_item(&theme, member));
             }
             Some(
                 kairux::widgets::SizedBox::new()
@@ -1068,14 +1277,18 @@ impl Application for App {
             None
         };
 
-        let mut root_children = vec![rail, sidebar, main_column];
+        // On narrow screens the appearance panel replaces
+        // the main column instead of squeezing it off-screen
+        // (rail stays so Ajustes can close it again).
+        let mut root_children = if narrow && self.show_settings {
+            vec![rail]
+        } else {
+            vec![rail, sidebar, main_column]
+        };
         if let Some(panel) = right_panel {
             root_children.push(panel);
         }
-        let body = Row::new()
-            .spacing(0)
-            .children(root_children)
-            .build();
+        let body = Row::new().spacing(0).children(root_children).build();
 
         MaterialApp::new(&theme).build(|theme| {
             Scaffold::new(body).app_bar(theme.styled_text(
@@ -1095,7 +1308,7 @@ impl Application for App {
                 self.show_members = !self.show_members;
             }
             PRESET_ID => {
-                self.preset = (self.preset + 1) % 3;
+                self.preset = (self.preset + 1) % 4;
             }
             ACCENT_ID => {
                 self.accent_idx = (self.accent_idx + 1) % 5;
