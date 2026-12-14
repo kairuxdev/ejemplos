@@ -555,7 +555,7 @@ fn discord_avatar(initials: impl Into<String>, color: Color, size: usize) -> Vie
 /// Server rail entry: a circular avatar; the selected server
 /// carries the Primary variant ring, others stay Ghost.
 fn server_item(theme: &MaterialTheme, server: &Server, index: usize, selected: bool) -> View {
-    let size = (theme.tokens.component.avatar_size + 4) as usize;
+    let size = (theme.tokens.component.avatar_size + 4.0).round() as usize;
     let variant = if selected {
         ComponentVariant::Primary
     } else {
@@ -566,7 +566,7 @@ fn server_item(theme: &MaterialTheme, server: &Server, index: usize, selected: b
         .variant_with_theme(theme, variant)
         .state(ControlState::new().selected(selected))
         .child(discord_avatar(server.initials.clone(), server.color, size))
-        .rounded(theme.tokens.shape.full)
+        .rounded(theme.tokens.shape.full.round() as usize)
         .padding(2)
         .build()
 }
@@ -592,7 +592,7 @@ fn channel_item(theme: &MaterialTheme, channel: &Channel, index: usize, selected
         .id(ButtonId(CHANNEL_BASE + index as u64))
         .leading(leading)
         .padding(spacing_sm)
-        .rounded(theme.tokens.shape.small)
+        .rounded(theme.tokens.shape.small.round() as usize)
         .stretch();
     button = if selected {
         button
@@ -636,7 +636,7 @@ fn message_item(theme: &MaterialTheme, message: &Message, index: usize) -> View 
         .leading(discord_avatar(
             initials,
             message.color,
-            theme.tokens.component.avatar_size,
+            theme.tokens.component.avatar_size.round() as usize,
         ))
         .title(
             Row::new()
@@ -707,7 +707,7 @@ fn user_panel(theme: &MaterialTheme) -> View {
         .child(discord_avatar(
             "Tú",
             theme.colors.primary,
-            theme.tokens.component.avatar_size,
+            theme.tokens.component.avatar_size.round() as usize,
         ))
         .child(
             Column::new()
@@ -754,7 +754,7 @@ fn message_composer(
                 fg: theme.colors.on_surface,
                 caret: theme.colors.primary,
                 placeholder_color: theme.colors.on_surface_variant,
-                radius: theme.tokens.shape.medium,
+                radius: theme.tokens.shape.medium.round() as usize,
             })
             .build(),
         )
@@ -821,9 +821,9 @@ fn minimal_theme() -> MaterialTheme {
         theme.colors.on_primary_container = Color(24, 24, 24);
         theme.colors.secondary_container = Color(240, 240, 240);
         theme.colors.on_secondary_container = Color(24, 24, 24);
-        theme.tokens.shape.small = 2;
-        theme.tokens.shape.medium = 4;
-        theme.tokens.shape.large = 6;
+        theme.tokens.shape.small = 2.0;
+        theme.tokens.shape.medium = 4.0;
+        theme.tokens.shape.large = 6.0;
         theme.tokens.elevation.card = 0;
         theme.tokens.elevation.raised = 0;
         theme.tokens.spacing.md = 12.0;
@@ -942,14 +942,13 @@ impl App {
             theme.tokens.spacing.lg *= spacing;
             theme.tokens.spacing.xl *= spacing;
             theme.tokens.component.button_padding =
-                (theme.tokens.component.button_padding as f32 * spacing).round() as usize;
+                (theme.tokens.component.button_padding * spacing).round();
             theme.tokens.component.card_padding =
-                (theme.tokens.component.card_padding as f32 * spacing).round() as usize;
+                (theme.tokens.component.card_padding * spacing).round();
             let radius = RADIUS_SCALES[self.radius_idx];
-            theme.tokens.shape.small = (theme.tokens.shape.small as f32 * radius).round() as usize;
-            theme.tokens.shape.medium =
-                (theme.tokens.shape.medium as f32 * radius).round() as usize;
-            theme.tokens.shape.large = (theme.tokens.shape.large as f32 * radius).round() as usize;
+            theme.tokens.shape.small = (theme.tokens.shape.small * radius).round();
+            theme.tokens.shape.medium = (theme.tokens.shape.medium * radius).round();
+            theme.tokens.shape.large = (theme.tokens.shape.large * radius).round();
         });
         theme
     }
@@ -1312,6 +1311,7 @@ impl Application for App {
                     text: c.text().to_string(),
                     selection_utf16: (s0, e0),
                     composing_utf16: comp,
+                    multiline: false,
                 })
             });
             let pointer_key = chat_key.clone();
@@ -1475,7 +1475,7 @@ impl Application for App {
         // the composer pinned above the keyboard; the lower
         // floor keeps short landscape windows usable.
         let messages_h = (logical_h - 330.0).max(48.0) as usize;
-        let composer_h = (theme.tokens.component.touch_target + 8) as usize;
+        let composer_h = (theme.tokens.component.touch_target + 8.0).round() as usize;
         let _ = logical_h;
         let mut message_views: Vec<View> = Vec::new();
         if channel.voice {
@@ -1709,7 +1709,7 @@ impl Application for App {
                     let panel = kairux::widgets::Container::new()
                         .child(content)
                         .background(theme.colors.elevated)
-                        .rounded(theme.tokens.shape.small)
+                        .rounded(theme.tokens.shape.small.round() as usize)
                         .padding(4)
                         .build();
                     let (x, y, w, h) = match payload {
@@ -1756,7 +1756,7 @@ impl Application for App {
                     let content = kairux::widgets::Container::new()
                         .child(content)
                         .background(theme.colors.elevated)
-                        .rounded(theme.tokens.shape.medium)
+                        .rounded(theme.tokens.shape.medium.round() as usize)
                         .build();
                     OverlayView::new(OverlayKind::Dialog, content)
                 }
@@ -1806,7 +1806,7 @@ impl Application for App {
                     let content = kairux::widgets::Container::new()
                         .child(content)
                         .background(theme.colors.elevated)
-                        .rounded(theme.tokens.shape.medium)
+                        .rounded(theme.tokens.shape.medium.round() as usize)
                         .build();
                     OverlayView::new(OverlayKind::AlertDialog, content)
                 }
@@ -1839,7 +1839,7 @@ impl Application for App {
                     let content = kairux::widgets::Container::new()
                         .child(content)
                         .background(theme.colors.elevated)
-                        .rounded(theme.tokens.shape.medium)
+                        .rounded(theme.tokens.shape.medium.round() as usize)
                         .build();
                     OverlayView::new(OverlayKind::Dialog, content)
                 }
@@ -1879,7 +1879,7 @@ impl Application for App {
                     let panel = kairux::widgets::Container::new()
                         .child(content)
                         .background(theme.colors.elevated)
-                        .rounded(theme.tokens.shape.small)
+                        .rounded(theme.tokens.shape.small.round() as usize)
                         .padding(4)
                         .build();
                     // Same content, adaptive presentation:
@@ -1918,7 +1918,7 @@ impl Application for App {
                                 .build(),
                         )
                         .background(theme.colors.primary)
-                        .rounded(theme.tokens.shape.medium)
+                        .rounded(theme.tokens.shape.medium.round() as usize)
                         .padding(12)
                         .build();
                     OverlayView::new(OverlayKind::Snackbar, content).modal(false)

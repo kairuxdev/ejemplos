@@ -656,6 +656,7 @@ impl Application for App {
                 text: c.text().to_string(),
                 selection_utf16: (s0, e0),
                 composing_utf16: comp,
+                multiline: true,
             })
         });
         let pointer_key = editor_key.clone();
@@ -688,6 +689,9 @@ impl Application for App {
                         }
                     }
                     PointerPhase::Up => {
+                        state.drag_anchor = None;
+                    }
+                    PointerPhase::Cancel => {
                         state.drag_anchor = None;
                     }
                     // Hover enter/leave carry no canvas action.
@@ -896,7 +900,7 @@ fn build_paint(state: &mut EditorState, dark: bool) -> (EditorPaint, String) {
         };
         let layout = match state.fonts.layout(&state.family, line_text, &style, &config) {
             Ok(m) => m.layout,
-            Err(_) => LayoutResult {
+            Err(_) => std::sync::Arc::new(LayoutResult {
                 lines: Vec::new(),
                 width: 0.0,
                 height: line_height,
@@ -905,7 +909,7 @@ fn build_paint(state: &mut EditorState, dark: bool) -> (EditorPaint, String) {
                 line_height,
                 font_size: style.size,
                 density: 1.0,
-            },
+            }),
         };
         let spans = tokenize(line_text);
         let visual_count = layout.lines.len().max(1);
@@ -922,7 +926,7 @@ fn build_paint(state: &mut EditorState, dark: bool) -> (EditorPaint, String) {
                 .unwrap_or(ls);
             let single = LayoutResult {
                 lines: vec![visual.clone()],
-                ..layout.clone()
+                ..(*layout).clone()
             };
             geometries.push(geometry_from_layout(&single));
             starts.push(seg_start);
