@@ -1,39 +1,40 @@
 # kairux-ejemplos
 
-Ejemplos y banco de pruebas de Kairux, en su propio repositorio.
+Examples and test bench for Kairux, in its own repository.
 
-> Para **ver** los ejemplos no hace falta descargarlos: se muestran en
-> la [página oficial](https://kairux.dev) tal como los renderiza el
-> propio Kairux (y el contador funciona ahí como demo interactiva).
-> Este repo es para quien quiera **modificarlos** o ejecutar su código
-> en local; para usar Kairux en tus propias apps basta instalar el CLI
+> To **see** the examples you do not need to download them: they are
+> shown on the [official page](https://kairux.dev) exactly as Kairux
+> renders them (and the counter works there as an interactive demo).
+> This repo is for anyone who wants to **modify** them or run their
+> code locally; to use Kairux in your own apps, just install the CLI
 > (`cargo install --git https://github.com/kairuxdev/kairux-cli.git`)
-> y crear un proyecto con `kairux new`.
-Cada subdirectorio es un crate Cargo independiente que depende de la
-librería `kairux` por path (`../../kairux`): los repos viven como
-hermanos (`../kairux`, `../kairux-cli`, este `../kairux-ejemplos`).
+> and scaffold a project with `kairux new`.
 
-| Ejemplo | Qué muestra |
+Each subdirectory is an independent Cargo crate that depends on the
+`kairux` library by path (`../../kairux`): the repos live as siblings
+(`../kairux`, `../kairux-cli`, this `../kairux-ejemplos`).
+
+| Example | What it shows |
 |---|---|
-| `proyecto-ejemplo/` | Contador mínimo: `MaterialApp`, `Scaffold`, `AppBar`, `Center`, tarjeta con estado `State<u32>`, botones sumar/restar/reiniciar. Es el proyecto histórico (sin `kairux.toml`), así que el CLI no lo restringe por plataformas. |
-| `widget-gallery/` | La **Widget Gallery**: laboratorio interactivo de widgets. La app (`GalleryApp`) vive en la librería `kairux` (`lib/src/gallery/`); este crate es solo el lanzador de escritorio. Es también la app que empaqueta el host Android por defecto. |
-| `brasa-cine/` | Catálogo ficticio de cine: lista con scroll, `AppBar`, imágenes RGB propias (`RgbImage`/`Image` en cubrimiento), navegación lista↔ficha y animaciones por ticks. Proyecto generado con `kairux new` (`android` + `linux` en su `kairux.toml`). |
-| `panel-escolar/` | Panel de asistencia: tarjetas expandibles con `Transition`+`reveal` por fila. También generado con `kairux new` (`android` + `linux`). |
-| `pruebas/` | Contador mínimo generado con `kairux new`, usado como banco de pruebas local del CLI; no forma parte de los ejemplos mantenidos. |
+| `proyecto-ejemplo/` | Minimal counter: `MaterialApp`, `Scaffold`, `AppBar`, `Center`, a card with `State<u32>` state, add/subtract/reset buttons. The historical project (no `kairux.toml`), so the CLI does not restrict it by platforms. |
+| `widget-gallery/` | The **Widget Gallery**: interactive widget lab. The app (`GalleryApp`) lives in the `kairux` library (`lib/src/gallery/`); this crate is only the desktop launcher. It is also the app the Android host packages by default. |
+| `brasa-cine/` | Fictional movie catalog: scrolling list, `AppBar`, its own RGB images (`RgbImage`/`Image` cover), list ↔ detail navigation and tick animations. A project generated with `kairux new` (`android` + `linux` in its `kairux.toml`). |
+| `panel-escolar/` | Attendance panel: expandable cards with `Transition`+`reveal` per row. Also generated with `kairux new` (`android` + `linux`). |
+| `pruebas/` | Minimal counter generated with `kairux new`, used as the local CLI test bench; not part of the maintained examples. |
 
 ```bash
-# Desde la raíz de este repo, cada ejemplo se ejecuta con su manifest
+# From this repo's root, each example runs with its manifest
 cargo run --manifest-path proyecto-ejemplo/Cargo.toml
 cargo run --manifest-path brasa-cine/Cargo.toml
 cargo run --release --manifest-path widget-gallery/Cargo.toml
 cargo run --release --manifest-path widget-gallery/Cargo.toml -- --ppm gallery-overview.ppm
 ```
 
-Sin ventana (exportar la primera vista a PPM):
+Without a window (export the first frame to PPM):
 
 ```bash
 cargo run --manifest-path proyecto-ejemplo/Cargo.toml -- --ppm ejemplo.ppm
 ```
 
-La documentación de la librería, el CLI (`../kairux-cli`) y las
-plataformas está en el repo `kairux` (`../kairux/README.md`).
+The library documentation, the CLI (`../kairux-cli`) and the
+platforms live in the `kairux` repo (`../kairux/README.md`).
