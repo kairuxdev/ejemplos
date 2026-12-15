@@ -31,14 +31,15 @@ use std::sync::{Arc, Mutex};
 use kairux::app::{AppConfig, Application};
 use kairux::material::{MaterialApp, MaterialTheme, Scaffold, ThemeMode};
 use kairux::widgets::{
-    Alert, AlertSeverity, BuildContext, Button, Checkbox, CircularProgress, Column,
+    Alert, AlertSeverity, BuildContext, Button, Card, Checkbox, CircularProgress, Column,
+    Divider,
     ComponentVariant, DataColumn, DataTable,
     DataTableState, Dialog,
     DialogAction, EmptyState, Expanded, Icon, IconButton, IconGlyph, LinearProgressIndicator,
     Row, SearchField, SegmentedControl, SegmentedState, Select, SelectOption, SelectState,
     SizedBox, Slider, SliderState, SortDirection, Surface, SurfaceTone, Text, TextField,
     TextFieldState,
-    Toast, VirtualList, WidgetKey, Wrap, overlay_host,
+    Toast, VerticalScroll, VirtualList, WidgetKey, Wrap, overlay_host,
 };
 use kairux::{ButtonId, Color, ScrollId, View};
 
@@ -858,6 +859,20 @@ fn persist(
     }
 }
 
+/// Thousands-separated formatting for summary counts
+/// (10,000-record workloads stay readable).
+fn fmt_count(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn peek_text(ctx: &BuildContext, key: &WidgetKey) -> Option<String> {
     ctx.peek_state::<TextFieldState>(key)
         .map(|state| state.controller().text().to_string())
@@ -1201,7 +1216,7 @@ impl Application for App {
             .and_then(|ui| ui.sort_column.map(|col| (col, ui.sort_descending)));
         let filtered_sorted = self.filtered_projects(&model, &search_text, status_filter, sort_state);
 
-        let mut column = Column::new().spacing(12).stretch();
+        let mut column = Column::new().spacing(16).stretch().padding(16);
         match self.section {
             Section::Overview => {
                 column = column.child(self.overview_section(ctx, &chosen, &model));
@@ -1231,27 +1246,33 @@ impl Application for App {
                 column = column.child(self.settings_section(ctx, &chosen));
             }
         }
-        let content = column.build();
+        // The page scrolls as a whole (short viewports,
+        // long sections such as Settings); inner lists
+        // keep their own scroll regions nested inside.
+        let content = VerticalScroll::new(ScrollId(4242))
+            .flex(1)
+            .child(column.build())
+            .build();
 
         let shell = if wide {
             Row::new()
                 .spacing(0)
                 .stretch()
                 .child(self.sidebar(ctx, &chosen, true))
-                .child(Expanded::new(content))
+                .child(content)
                 .build()
         } else if medium {
             Row::new()
                 .spacing(0)
                 .stretch()
                 .child(self.sidebar(ctx, &chosen, false))
-                .child(Expanded::new(content))
+                .child(content)
                 .build()
         } else {
             Column::new()
                 .spacing(0)
                 .stretch()
-                .child(Expanded::new(content))
+                .child(content)
                 .child(self.bottom_nav(ctx, &chosen))
                 .build()
         };
@@ -1662,14 +1683,20 @@ impl App {
     }
 
     fn sidebar(&self, ctx: &mut BuildContext, theme: &MaterialTheme, expanded: bool) -> View {
-        let mut column = Column::new().spacing(4).padding(8);
+        let mut column = Column::new().spacing(6).padding(12);
         if expanded {
-            column = column.child(
-                Text::new("Dashboard")
-                    .style(theme.typography.title)
-                    .color(theme.colors.on_surface)
-                    .build(),
-            );
+            column = column
+                .child(
+                    Text::new("Dashboard")
+                        .style(theme.typography.headline)
+                        .color(theme.colors.on_surface)
+                        .build(),
+                )
+                .child(
+                    Divider::new()
+                        .color(theme.colors.primary_container)
+                        .build(),
+                );
         }
         for (index, section) in Section::ALL.iter().enumerate() {
             let selected = self.section == *section;
@@ -1678,9 +1705,17 @@ impl App {
                 Button::new(section.label())
                     .id(id)
                     .leading(
+                        // Selected entries sit on the filled
+                        // Secondary container: the icon must
+                        // take its content color, not a forced
+                        // on-surface tone (invisible on dark).
                         Icon::new(section.icon())
                             .size(20.0)
-                            .color(theme.colors.on_surface)
+                            .color(if selected {
+                                theme.colors.on_secondary_container
+                            } else {
+                                theme.colors.on_surface
+                            })
                             .build(),
                     )
                     .variant_with_theme(
@@ -1693,8 +1728,15 @@ impl App {
                     )
                     .build()
             } else {
+                // No forced icon color: the selected variant
+                // resolves its own contrasting foreground.
                 IconButton::new(id, section.icon(), section.label())
-                    .color(theme.colors.on_surface)
+                    .variant(if selected {
+                        ComponentVariant::Secondary
+                    } else {
+                        ComponentVariant::Ghost
+                    })
+                    .themed_with(theme)
                     .selected(selected)
                     .build(ctx)
             };
@@ -1704,7 +1746,7 @@ impl App {
             .width(if expanded { 240 } else { 72 })
             .child(
                 Surface::new()
-                    .tone(SurfaceTone::Surface)
+                    .tone(SurfaceTone::Elevated)
                     .child(column.build())
                     .build(),
             )
@@ -1721,36 +1763,46 @@ impl App {
                     section.icon(),
                     section.label(),
                 )
-                .color(theme.colors.on_surface)
+                .variant(if selected {
+                    ComponentVariant::Secondary
+                } else {
+                    ComponentVariant::Ghost
+                })
+                .themed_with(theme)
                 .selected(selected)
                 .build(ctx),
             ));
         }
         Surface::new()
-            .tone(SurfaceTone::Surface)
+            .tone(SurfaceTone::Elevated)
             .child(row.build())
             .build()
     }
 
     fn metric_card(&self, theme: &MaterialTheme, label: &str, value: String) -> View {
-        Surface::new()
-            .tone(SurfaceTone::Elevated)
-            .elevation(1)
-            .padding(12)
-            .radius(theme.tokens.shape.small.round() as usize)
+        // Fixed grid width inside the Wrap: cards keep a
+        // consistent measure at every viewport width and
+        // wrap whole instead of compressing.
+        SizedBox::new()
+            .width(176)
             .child(
-                Column::new()
-                    .spacing(4)
+                Card::new()
+                    .themed(theme)
                     .child(
-                        Text::new(label.to_string())
-                            .style(theme.typography.supporting)
-                            .color(theme.colors.on_surface_variant)
-                            .build(),
-                    )
-                    .child(
-                        Text::new(value)
-                            .style(theme.typography.title)
-                            .color(theme.colors.on_surface)
+                        Column::new()
+                            .spacing(4)
+                            .child(
+                                Text::new(label.to_string())
+                                    .style(theme.typography.supporting)
+                                    .color(theme.colors.on_surface_variant)
+                                    .build(),
+                            )
+                            .child(
+                                Text::new(value)
+                                    .style(theme.typography.headline)
+                                    .color(theme.colors.on_surface)
+                                    .build(),
+                            )
                             .build(),
                     )
                     .build(),
@@ -1799,38 +1851,54 @@ impl App {
         column = column.child(
             Wrap::new()
                 .spacing(12)
-                .child(self.metric_card(theme, "Projects", total.to_string()))
-                .child(self.metric_card(theme, "Active", active.to_string()))
-                .child(self.metric_card(theme, "Done", done.to_string()))
-                .child(self.metric_card(theme, "Clients", model.clients.len().to_string()))
+                .child(self.metric_card(theme, "Projects", fmt_count(total)))
+                .child(self.metric_card(theme, "Active", fmt_count(active)))
+                .child(self.metric_card(theme, "Done", fmt_count(done)))
+                .child(self.metric_card(
+                    theme,
+                    "Clients",
+                    fmt_count(model.clients.len()),
+                ))
                 .child(
-                    Surface::new()
-                        .tone(SurfaceTone::Elevated)
-                        .padding(12)
-                        .radius(theme.tokens.shape.small.round() as usize)
+                    SizedBox::new()
+                        .width(220)
                         .child(
-                            Row::new()
-                                .spacing(8)
-                                .cross_alignment(kairux::CrossAxisAlignment::Center)
+                            Card::new()
+                                .themed(theme)
                                 .child(
-                                    CircularProgress::determinate(avg_progress)
-                                        .progress_color(theme.colors.primary)
-                                        .track_color(theme.colors.primary_container)
+                                    Row::new()
+                                        .spacing(12)
+                                        .cross_alignment(
+                                            kairux::CrossAxisAlignment::Center,
+                                        )
+                                        .child(
+                                            CircularProgress::determinate(avg_progress)
+                                                .progress_color(theme.colors.primary)
+                                                .track_color(
+                                                    theme.colors.primary_container,
+                                                )
+                                                .build(),
+                                        )
+                                        .child(
+                                            Text::new(format!(
+                                                "Avg progress {}%",
+                                                (avg_progress * 100.0).round() as u32
+                                            ))
+                                            .style(theme.typography.body)
+                                            .color(theme.colors.on_surface)
+                                            .build(),
+                                        )
                                         .build(),
-                                )
-                                .child(
-                                    Text::new(format!(
-                                        "Avg progress {}%",
-                                        (avg_progress * 100.0).round() as u32
-                                    ))
-                                    .style(theme.typography.body)
-                                    .color(theme.colors.on_surface)
-                                    .build(),
                                 )
                                 .build(),
                         )
                         .build(),
                 )
+                .build(),
+        );
+        column = column.child(
+            Divider::new()
+                .color(theme.colors.primary_container)
                 .build(),
         );
         column = column.child(
@@ -1850,11 +1918,8 @@ impl App {
         }
         for project in recent {
             column = column.child(
-                Surface::new()
-                    .tone(SurfaceTone::Elevated)
-                    .elevation(1)
-                    .padding(12)
-                    .radius(theme.tokens.shape.small.round() as usize)
+                Card::new()
+                    .themed(theme)
                     .child(
                         Column::new()
                             .spacing(6)
@@ -1883,9 +1948,23 @@ impl App {
                                     .build(),
                             )
                             .child(
-                                LinearProgressIndicator::new(project.progress as f32 / 100.0)
-                                    .progress_color(theme.colors.primary)
-                                    .track_color(theme.colors.primary_container)
+                                Row::new()
+                                    .spacing(8)
+                                    .cross_alignment(kairux::CrossAxisAlignment::Center)
+                                    .child(Expanded::new(
+                                        LinearProgressIndicator::new(
+                                            project.progress as f32 / 100.0,
+                                        )
+                                        .progress_color(theme.colors.primary)
+                                        .track_color(theme.colors.primary_container)
+                                        .build(),
+                                    ))
+                                    .child(
+                                        Text::new(format!("{}%", project.progress))
+                                            .style(theme.typography.supporting)
+                                            .color(theme.colors.on_surface_variant)
+                                            .build(),
+                                    )
                                     .build(),
                             )
                             .build(),
@@ -2656,11 +2735,19 @@ impl App {
                 )
                 .build()
         });
-        // No scroll_id: the Expanded scroll wrapper
-        // measures 0 inside the intrinsically-sized panel
-        // and clips the fields out of the semantics tree;
-        // the panel grows to the content instead (the
-        // placement clamps it to the viewport).
+        // Scrollable field area with a viewport-derived
+        // bounded height (the Gallery composition): the
+        // panel sizes to title + area + actions, so the
+        // actions stay reachable on short viewports
+        // (e.g. 840x360 landscape). A Dialog scroll_id
+        // cannot do this: its Expanded wrapper measures
+        // 0 inside the intrinsically sized panel.
+        let scroll_height =
+            ((ctx.viewport().available_height() * 0.55).clamp(140.0, 520.0)) as usize;
+        let content = SizedBox::new()
+            .height(scroll_height)
+            .child(VerticalScroll::new(ScrollId(95)).child(content))
+            .build();
         Dialog::new()
             .title(title)
             .content_ctx(ctx, content)
