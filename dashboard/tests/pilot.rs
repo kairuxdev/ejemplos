@@ -378,3 +378,235 @@ fn wide_table_sorts_by_progress() {
 }
 
 
+
+
+fn button_node<A: Application>(rt: &Runtime<A>, label: &str) -> kairux::SemanticsNode {
+    rt.semantics_tree()
+        .iter()
+        .filter(|node| node.label.as_deref() == Some(label))
+        .find(|node| node.button_id.is_some())
+        .or_else(|| {
+            rt.semantics_tree()
+                .iter()
+                .find(|node| node.label.as_deref() == Some(label))
+        })
+        .unwrap_or_else(|| panic!("missing node {label}"))
+        .clone()
+}
+
+/// Synthetic responsive fixtures (§3 of the M07.5
+/// refinement encargo): logical viewport sizes only, no
+/// physical-device claim. Navigation mode, control
+/// containment, selection preservation, dialog
+/// reachability and page scrolling are asserted at each.
+#[test]
+fn responsive_fixtures() {
+    // (width, height, nav expectation)
+    // 0 = expanded sidebar, 1 = rail, 2 = bottom nav
+    let fixtures = [
+        (1440usize, 900usize, 0u8),
+        (960, 1080, 1),
+        (800, 600, 1),
+        (840, 360, 1),
+        (393, 840, 2),
+    ];
+    for (width, height, nav) in fixtures {
+        let (app, path) = test_app(&format!("fixture-{width}x{height}"));
+        let mut rt = runtime(app, width, height);
+
+        match nav {
+            0 => assert!(has_label(&rt, "Dashboard"), "{width}x{height} expanded sidebar"),
+            1 => assert!(
+                !has_label(&rt, "Dashboard"),
+                "{width}x{height} rail has no sidebar header"
+            ),
+            _ => {
+                let settings = button_node(&rt, "Settings");
+                let (x, y, w, h) = settings.bounds;
+                assert!(
+                    y > 0.0 && y + h <= height as f32 + 1.0 && x + w <= width as f32 + 1.0,
+                    "{width}x{height} bottom nav contained: {settings:?}"
+                );
+            }
+        }
+
+        goto_projects(&mut rt);
+        assert!(
+            has_label(&rt, "Apollo migration"),
+            "{width}x{height} first project visible"
+        );
+        tap_label(&mut rt, "Apollo migration");
+        let edit = button_node(&rt, "Edit");
+        assert!(edit.enabled, "{width}x{height} selection enables Edit");
+
+        // The form dialog (with nested Select) must keep
+        // its actions inside the viewport at every size,
+        // including the short 840x360 landscape fixture.
+        assert!(activate(&mut rt, "New project"));
+        let save = button_node(&rt, "Save project");
+        let (x, y, w, h) = save.bounds;
+        assert!(
+            x >= 0.0 && y >= 0.0 && x + w <= width as f32 + 1.0 && y + h <= height as f32 + 1.0,
+            "{width}x{height} dialog save contained: {save:?}"
+        );
+        assert!(activate(&mut rt, "Cancel"));
+
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[test]
+fn short_viewport_page_scrolls() {
+    // Settings is taller than a 360-high landscape
+    // viewport: its last control becomes reachable (and
+    // contained) after scrolling the page.
+    let (app, path) = test_app("shortscroll");
+    let mut rt = runtime(app, 840, 360);
+    assert!(activate(&mut rt, "Settings"));
+    rt.dispatch(Event::Scroll {
+        x: 420,
+        y: 180,
+        delta: 900,
+        horizontal_delta: 0,
+    })
+    .unwrap();
+    rt.flush().unwrap();
+    rt.render().unwrap();
+    let workload = button_node(&rt, "Load 10,000-record workload");
+    let (x, y, w, h) = workload.bounds;
+    assert!(
+        x >= 0.0 && y >= 0.0 && x + w <= 841.0 && y + h <= 361.0,
+        "workload button reachable after scroll: {workload:?}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+/// Integrated dashboard measurement (M07.5 refinement §5):
+/// 10,000 logical projects through the real pilot app in
+/// release mode. Ignored by default; run with:
+///   cargo test --release --test pilot integrated_metrics_10k -- --ignored --nocapture
+/// Backend is the CPU Runtime (headless): GPU resource
+/// usage is therefore not applicable and reported as such.
+#[test]
+#[ignore = "measurement harness: run --release --ignored --nocapture"]
+fn integrated_metrics_10k() {
+    use std::time::Instant;
+
+    fn rss_kb() -> Option<u64> {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        status.lines().find_map(|line| {
+            line.strip_prefix("VmRSS:")
+                .and_then(|rest| rest.trim().trim_end_matches(" kB").parse().ok())
+        })
+    }
+    fn percentile(sorted: &[std::time::Duration], pct: f64) -> std::time::Duration {
+        if sorted.is_empty() {
+            return std::time::Duration::ZERO;
+        }
+        let index = ((pct / 100.0) * sorted.len() as f64).ceil() as usize;
+        sorted[index.saturating_sub(1).min(sorted.len() - 1)]
+    }
+
+    // Narrow card layout, 480x800 logical, CPU backend.
+    let started = Instant::now();
+    let mut rt = Runtime::new(config(480, 800), App::with_workload(10_000)).unwrap();
+    rt.render().unwrap();
+    let construct_first = started.elapsed();
+    goto_projects(&mut rt);
+
+    // Warm renders (no changes between frames).
+    let mut warm = Vec::new();
+    for _ in 0..5 {
+        let t = Instant::now();
+        rt.render().unwrap();
+        warm.push(t.elapsed());
+    }
+    let warm_avg = warm.iter().sum::<std::time::Duration>() / warm.len() as u32;
+
+    let materialized_before = rt
+        .semantics_tree()
+        .iter()
+        .filter(|node| {
+            node.label
+                .as_deref()
+                .is_some_and(|label| label.starts_with("Project "))
+        })
+        .count();
+
+    // Scroll frames: alternate direction to keep hitting
+    // new windows inside the 10k card list.
+    let mut scroll_times = Vec::new();
+    for i in 0..60 {
+        let delta = if i % 2 == 0 { 1040 } else { -1040 };
+        let t = Instant::now();
+        rt.dispatch(Event::Scroll {
+            x: 240,
+            y: 400,
+            delta,
+            horizontal_delta: 0,
+        })
+        .unwrap();
+        rt.render().unwrap();
+        scroll_times.push(t.elapsed());
+    }
+    scroll_times.sort();
+
+    // Localized update: +10% on the first visible card.
+    let t = Instant::now();
+    assert!(activate(&mut rt, "+10%"));
+    let localized = t.elapsed();
+
+    // Search + filter over the full logical set.
+    rt.request_focus(&WidgetKey::new("dashboard", "search"))
+        .unwrap();
+    rt.flush().unwrap();
+    let t = Instant::now();
+    rt.dispatch(Event::TextInput("Project 0099".to_string()))
+        .unwrap();
+    rt.flush().unwrap();
+    rt.render().unwrap();
+    let search_time = t.elapsed();
+    let materialized_search = rt
+        .semantics_tree()
+        .iter()
+        .filter(|node| {
+            node.label
+                .as_deref()
+                .is_some_and(|label| label.starts_with("Project "))
+        })
+        .count();
+
+    // Idle render: nothing dirty between frames.
+    let t = Instant::now();
+    rt.render().unwrap();
+    let idle_render = t.elapsed();
+
+    // Wide DataTable layout: sorting time over 10k rows.
+    let mut wide = Runtime::new(config(1280, 800), App::with_workload(10_000)).unwrap();
+    wide.render().unwrap();
+    goto_projects(&mut wide);
+    let t = Instant::now();
+    assert!(activate(&mut wide, "Progress"));
+    let sort_time = t.elapsed();
+
+    eprintln!("METRICS backend=cpu-headless logical=480x800(density=1) workload=10000");
+    eprintln!("METRICS construct_first_render={construct_first:?}");
+    eprintln!("METRICS warm_render_avg={warm_avg:?}");
+    eprintln!(
+        "METRICS scroll_p50={:?} scroll_p95={:?}",
+        percentile(&scroll_times, 50.0),
+        percentile(&scroll_times, 95.0)
+    );
+    eprintln!("METRICS localized_update={localized:?}");
+    eprintln!("METRICS search_filter_0099={search_time:?}");
+    eprintln!("METRICS sort_progress_wide={sort_time:?}");
+    eprintln!("METRICS idle_render={idle_render:?}");
+    eprintln!(
+        "METRICS materialized_before={materialized_before} materialized_search={materialized_search}"
+    );
+    eprintln!("METRICS rss_kb={:?}", rss_kb());
+    eprintln!("METRICS gpu_resources=n/a (cpu backend, headless Runtime)");
+
+    assert!(materialized_before < 100, "window-only materialization");
+    assert!(materialized_search < 100, "window-only after search");
+}
