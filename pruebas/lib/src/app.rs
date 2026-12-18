@@ -22,13 +22,12 @@ impl App {
 
 impl Application for App {
     fn config(&self) -> std::io::Result<AppConfig> {
-        // El titulo y la ventana son decisiones de esta app en codigo:
-        // con plataformas de escritorio habilitadas, las dimensiones van
-        // en el fichero de plataforma desktop/window.rc (incluido abajo);
-        // sin escritorio se usan valores iniciales en el propio codigo.
+        // Preference-only configuration (KCP.01H): no size or
+        // scale keys, so the native host resolves the actual
+        // surface dimensions and effective density.
         concat!(
             "title = Pruebas\ntheme = light\nfont = roboto\n",
-            include_str!("../../desktop/window.rc")
+            ""
         )
         .parse()
     }

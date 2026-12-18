@@ -239,7 +239,7 @@ impl Application for App {
     fn config(&self) -> std::io::Result<AppConfig> {
         concat!(
             "title = Brasa Cine\ntheme = dark\nfont = roboto\n",
-            include_str!("../../desktop/window.rc")
+            ""
         )
         .parse()
     }

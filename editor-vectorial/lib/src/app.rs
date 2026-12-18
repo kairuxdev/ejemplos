@@ -142,7 +142,7 @@ impl Application for App {
     fn config(&self) -> std::io::Result<AppConfig> {
         concat!(
             "title = Editor Vectorial Kairux\ntheme = light\nfont = roboto\n",
-            include_str!("../../desktop/window.rc"),
+            "",
         )
         .parse()
     }

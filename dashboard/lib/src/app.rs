@@ -893,7 +893,7 @@ impl Application for App {
     fn config(&self) -> std::io::Result<AppConfig> {
         concat!(
             "title = Dashboard Kairux\ntheme = system\nfont = roboto\n",
-            include_str!("../../desktop/window.rc"),
+            "",
         )
         .parse()
     }
