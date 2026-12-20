@@ -1,84 +1,85 @@
-use kairux::{
-    BoxConstraints, ButtonId, State, View,
-    app::{AppConfig, Application},
-    material::{MaterialApp, MaterialTheme, Scaffold},
-    widgets::{Center, Column, ConstrainedBox, Text, row_or_column},
-};
+//! Example application: declarative counter in the Flutter-style format.
+//!
+//! `main` only starts `app()`. Startup settings, counter state and
+//! the `home` screen live in one `app!` block below.
 
-const INCREMENT: ButtonId = ButtonId(1);
-const DECREMENT: ButtonId = ButtonId(2);
-const RESET: ButtonId = ButtonId(3);
+use kairux::prelude::*;
+use kairux::{row_or_column, widgets::ComponentVariant};
 
-pub(crate) struct App {
-    count: State<u32>,
-}
-
-impl App {
-    pub(crate) fn new() -> Self {
-        Self {
-            count: State::new(0),
+pub fn app() -> impl Application {
+    app! {
+        title: "Contador Kairux",
+        theme: light,
+        let count = ctx.signal(&ctx.local_key("count"), || 0u32);
+        let value = ctx.observe(&count);
+        home: Scaffold {
+            title: "Contador"
+            Center {
+                counter_card(ctx, value, &count) {}
+            }
         }
     }
 }
 
-impl Application for App {
-    fn config(&self) -> std::io::Result<AppConfig> {
-        concat!(
-            "title = Contador Kairux\ntheme = light\nfont = roboto\n",
-            "",
-        )
-        .parse()
-    }
-
-    fn build(&self, theme: &MaterialTheme) -> View {
-        MaterialApp::new(theme).build(|theme| {
-            let card = ConstrainedBox::new(BoxConstraints {
-                max_width: Some(420),
-                ..BoxConstraints::default()
-            })
-            .child(counter_card(*self.count.get(), theme))
-            .build();
-            let body = Center::new(card).build();
-            Scaffold::new(body).app_bar(theme.styled_text(
-                "Contador",
-                theme.typography.title,
-                theme.colors.on_surface,
-            ))
-        })
-    }
-
-    fn on_click(&mut self, id: ButtonId) {
-        let action: fn(&u32) -> u32 = match id {
-            INCREMENT => |count| count.saturating_add(1),
-            DECREMENT => |count| count.saturating_sub(1),
-            RESET => |_| 0,
-            _ => return,
-        };
-        self.count.update(action);
-    }
+/// Centered card shell bounded to 420 logical px: the declarative
+/// card content lives in `ui!(ctx; ...)` and only the
+/// `ConstrainedBox` max-width wrapper stays as a builder.
+fn counter_card(ctx: &mut BuildContext, value: u32, count: &Signal<u32>) -> View {
+    let card = ui!(ctx;
+        Container {
+            background: ctx.theme().colors.elevated
+            padding: 24
+            rounded: 20
+            elevation: 4
+            Column {
+                spacing: 16
+                stretch: true
+                Center {
+                    Text("Valor actual") {
+                        size: 14
+                        color: ctx.theme().colors.on_surface
+                    }
+                }
+                Center {
+                    Text(value.to_string()) {
+                        size: 56
+                        color: ctx.theme().colors.primary
+                    }
+                }
+                controls(ctx, count) {}
+            }
+        }
+    );
+    ConstrainedBox::new(BoxConstraints {
+        max_width: Some(420),
+        ..BoxConstraints::default()
+    })
+    .child(card)
+    .build()
 }
 
-fn counter_card(count: u32, theme: &MaterialTheme) -> View {
-    let controls = row_or_column([
-        theme.filled_tonal_button(INCREMENT, "Sumar").flex(1),
-        theme.tonal_button(DECREMENT, theme.text("Restar")).flex(1),
-        theme.tonal_button(RESET, theme.text("Reiniciar")).flex(1),
-    ])
-    .gap(8);
-
-    let content = Column::new()
-        .spacing(16)
-        .stretch()
-        .child(Center::new(theme.text("Valor actual")))
-        .child(Center::new(
-            Text::new(count.to_string())
-                .size(56.0)
-                .color(theme.colors.primary)
-                .build(),
-        ))
-        .child(controls)
-        .build();
-    theme.surface(content).padding(24).rounded(20).elevation(4)
+/// Responsive action row shared by the home screen: buttons sit
+/// side by side when there is room and stack on narrow windows.
+fn controls(ctx: &mut BuildContext, count: &Signal<u32>) -> View {
+    let add = count.clone();
+    let subtract = count.clone();
+    let reset = count.clone();
+    let sumar = ui!(ctx; Button("Sumar") {
+        on_click: move || add.update(|value| *value = value.saturating_add(1))
+        variant: ComponentVariant::Primary
+        flex: 1
+    });
+    let restar = ui!(ctx; Button("Restar") {
+        on_click: move || subtract.update(|value| *value = value.saturating_sub(1))
+        variant: ComponentVariant::Secondary
+        flex: 1
+    });
+    let reiniciar = ui!(ctx; Button("Reiniciar") {
+        on_click: move || reset.update(|value| *value = 0)
+        variant: ComponentVariant::Ghost
+        flex: 1
+    });
+    row_or_column([sumar, restar, reiniciar]).gap(8)
 }
 
 #[cfg(test)]
@@ -86,35 +87,55 @@ mod tests {
     use super::*;
     use kairux::runtime::Runtime;
 
-    fn tap(runtime: &mut Runtime<App>, button: ButtonId) {
-        let (width, height) = runtime.dimensions();
-        for y in 0..height {
-            for x in 0..width {
-                runtime.pointer_down(x, y);
-                if runtime.pressed_button() == Some(button) {
-                    assert!(runtime.pointer_up(x, y));
-                    runtime.render().unwrap();
-                    return;
-                }
-            }
-        }
-        panic!("Botón {button:?} fuera del área visible");
+    fn labels(runtime: &Runtime<impl Application>) -> Vec<String> {
+        runtime
+            .semantics_tree()
+            .iter()
+            .filter_map(|node| node.label.clone())
+            .collect()
+    }
+
+    fn count_label(runtime: &Runtime<impl Application>) -> String {
+        labels(runtime)
+            .into_iter()
+            .find(|label| !label.is_empty() && label.chars().all(|c| c.is_ascii_digit()))
+            .expect("counter value label")
+    }
+
+    fn tap(runtime: &mut Runtime<impl Application>, label: &str) {
+        runtime.render().unwrap();
+        let node = runtime
+            .semantics_tree()
+            .iter()
+            .find(|node| node.button_id.is_some() && node.label.as_deref() == Some(label))
+            .cloned()
+            .unwrap_or_else(|| panic!("button {label} outside the visible area"));
+        let (x, y) = (
+            (node.bounds.0 + node.bounds.2 / 2.0) as usize,
+            (node.bounds.1 + node.bounds.3 / 2.0) as usize,
+        );
+        runtime.pointer_down(x, y);
+        assert!(runtime.pointer_up(x, y));
+        runtime.render().unwrap();
     }
 
     #[test]
     fn counter_controls_update_state_in_a_narrow_window() {
-        let mut runtime = Runtime::from_application(App::new()).unwrap();
+        let mut runtime = Runtime::from_application(app()).unwrap();
         runtime.resize(250, 500).unwrap();
         runtime.rebuild().unwrap();
+        assert_eq!(count_label(&runtime), "0");
         for (button, expected) in [
-            (DECREMENT, 0),
-            (INCREMENT, 1),
-            (INCREMENT, 2),
-            (DECREMENT, 1),
-            (RESET, 0),
+            ("Restar", "0"),
+            ("Sumar", "1"),
+            ("Sumar", "2"),
+            ("Restar", "1"),
+            ("Restar", "0"),
+            ("Reiniciar", "0"),
+            ("Sumar", "1"),
         ] {
             tap(&mut runtime, button);
-            assert_eq!(*runtime.application().count.get(), expected);
+            assert_eq!(count_label(&runtime), expected, "after {button}");
         }
     }
 }
