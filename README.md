@@ -10,13 +10,14 @@ Examples and test bench for Kairux, in its own repository.
 > (`cargo install --git https://github.com/kairuxdev/kairux-cli.git`)
 > and scaffold a project with `kairux new`.
 
-Each subdirectory is an independent Cargo crate that depends on the
+Most examples are independent Cargo crates that depend on the
 `kairux` library by path (`../../kairux`): the repos live as siblings
 (`../kairux`, `../kairux-cli`, this `../kairux-ejemplos`).
 
 | Example | What it shows |
 |---|---|
-| `proyecto-ejemplo/` | Minimal counter: `MaterialApp`, `Scaffold`, `AppBar`, `Center`, a card with `State<u32>` state, add/subtract/reset buttons. The historical project (no `kairux.toml`), so the CLI does not restrict it by platforms. |
+| `nivora/` | Interactive planetary simulation, signals and cached CustomPaint artwork. Uses a pinned Git SDK. See [Nivora](nivora/README.md). |
+| `proyecto-ejemplo/` | Minimal counter in the Flutter-style format: one `app!` block sets the title, light theme, `initial_route` and `pages` (`routes.rs` route table with `GetPage` entries, a page binding in `bindings.rs` and `Get` navigation); each page is a plain `Scaffold` with `title:` (its built-in `AppBar`), a centered `Card` body and responsive Sumar/Restar/Reiniciar buttons that keep the default cursor. The historical project (no `kairux.toml`), so the CLI does not restrict it by platforms. |
 | `widget-gallery/` | The **Widget Gallery**: interactive widget lab. The app (`GalleryApp`) lives in the `kairux` library (`lib/src/gallery/`); this crate is only the desktop launcher. It is also the app the Android host packages by default. |
 | `brasa-cine/` | Fictional movie catalog: scrolling list, `AppBar`, its own RGB images (`RgbImage`/`Image` cover), list ↔ detail navigation and tick animations. A project generated with `kairux new` (`android` + `linux` in its `kairux.toml`). |
 | `panel-escolar/` | Attendance panel: expandable cards with `Transition`+`reveal` per row. Also generated with `kairux new` (`android` + `linux`). |
