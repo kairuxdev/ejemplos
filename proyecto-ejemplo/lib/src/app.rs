@@ -1,32 +1,51 @@
 //! Example application: declarative counter in the Flutter-style format.
 //!
-//! `main` only starts `app()`. Startup settings, counter state and
-//! the `home` screen live in one `app!` block below.
+//! `main` only starts `app()`. Startup settings, service
+//! bindings, routing and counter state are declared in the
+//! `app!` block below; the route table lives in `routes.rs`
+//! and the app-scoped bindings in `bindings.rs`.
+
+#[path = "bindings.rs"]
+mod bindings;
+#[path = "routes.rs"]
+mod routes;
 
 use kairux::prelude::*;
 use kairux::{row_or_column, widgets::ComponentVariant};
+
+use routes::{AppRoute, AppRouter};
 
 pub fn app() -> impl Application {
     app! {
         title: "Contador Kairux",
         theme: light,
+        services: bindings::register,
         let count = ctx.signal(&ctx.local_key("count"), || 0u32);
-        let value = ctx.observe(&count);
+        let router = ctx.signal(&ctx.local_key("router"), || Router::new(AppRoute::initial()));
         let bar = app_bar(ctx);
         home: Scaffold {
             app_bar: bar
-            Center {
-                counter_card(ctx, value, &count) {}
-            }
+            page_host(ctx, &router, &count) {}
         }
     }
 }
 
+/// Routes the active page: the `home` body delegates to the
+/// route table in `routes.rs`.
+fn page_host(ctx: &mut BuildContext, router: &Signal<AppRouter>, count: &Signal<u32>) -> View {
+    routes::page(ctx, router, count)
+}
+
 /// Screen bar built with the declarative `AppBar` widget: the
-/// themed title text fills its `title` slot.
+/// themed title text (from the `AppMeta` binding, with a
+/// literal fallback) fills its `title` slot.
 fn app_bar(ctx: &mut BuildContext) -> View {
+    let title_text = ctx
+        .service::<bindings::AppMeta>()
+        .map(|meta| meta.bar_title().to_string())
+        .unwrap_or_else(|| "Contador".to_string());
     let title = ctx.theme().styled_text(
-        "Contador",
+        title_text,
         ctx.theme().typography.title,
         ctx.theme().colors.on_surface,
     );
@@ -168,7 +187,7 @@ mod tests {
     fn hovering_controls_keeps_the_default_cursor() {
         let mut runtime = Runtime::from_application(app()).unwrap();
         runtime.render().unwrap();
-        for label in ["Sumar", "Restar", "Reiniciar"] {
+        for label in ["Sumar", "Restar", "Reiniciar", "Acerca de"] {
             let node = button_node(&mut runtime, label);
             let (x, y) = (
                 (node.bounds.0 + node.bounds.2 / 2.0) as usize,
@@ -185,5 +204,33 @@ mod tests {
                 .unwrap();
             assert_eq!(runtime.current_cursor(), CursorKind::Default, "{label}");
         }
+    }
+
+    #[test]
+    fn navigation_pushes_about_and_pops_back() {
+        let mut runtime = Runtime::from_application(app()).unwrap();
+        runtime.render().unwrap();
+        assert!(
+            labels(&runtime).iter().any(|label| label == "Valor actual"),
+            "{:?}",
+            labels(&runtime)
+        );
+
+        tap(&mut runtime, "Acerca de");
+        assert!(
+            labels(&runtime)
+                .iter()
+                .any(|label| label.contains("rutas tipadas")),
+            "{:?}",
+            labels(&runtime)
+        );
+
+        tap(&mut runtime, "Volver");
+        assert!(
+            labels(&runtime).iter().any(|label| label == "Valor actual"),
+            "{:?}",
+            labels(&runtime)
+        );
+        assert_eq!(count_label(&runtime), "0");
     }
 }
