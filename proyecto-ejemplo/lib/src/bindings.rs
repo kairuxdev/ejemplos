@@ -1,28 +1,10 @@
-//! Bindings (the GetX `Bindings` role): each binding puts
-//! the shared services of its scope with
-//! `registry.put(...)` — app-scoped in `AppBindings`,
-//! page-scoped in `CounterBinding` (visible only while the
-//! counter page is the active entry).
+//! Page bindings (the GetX `Bindings` role): each binding
+//! puts the services of its page with `registry.put(...)`
+//! (visible only while that page is the active entry).
+//! App-scoped bindings use the same trait via the
+//! `initial_binding:` entry of `app!` when an app needs them.
 
 use kairux::prelude::*;
-
-/// Shared app metadata, resolved by pages through
-/// `ctx.service::<AppMeta>()` (with a literal fallback in
-/// `app_bar` for context-free previews).
-pub struct AppMeta {
-    pub bar_title: &'static str,
-}
-
-/// App-scoped binding (the `initialBinding` role).
-pub struct AppBindings;
-
-impl Bindings for AppBindings {
-    fn dependencies(&self, registry: &mut ServiceRegistry) {
-        registry.put(AppMeta {
-            bar_title: "Contador",
-        });
-    }
-}
 
 /// Counter page state (the GetX controller role): a plain
 /// struct holding the counter signal, created by

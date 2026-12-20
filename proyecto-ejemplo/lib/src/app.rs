@@ -1,9 +1,10 @@
 //! Example application: declarative counter in the Flutter-style format.
 //!
-//! `main` only starts `app()`. Startup settings, service
-//! bindings, routing and counter state are declared in the
-//! `app!` block below; the route table lives in `routes.rs`
-//! and the app-scoped bindings in `bindings.rs`.
+//! `main` only starts `app()`. The `app!` block below only
+//! declares startup settings and the route table; each page
+//! is a plain `Scaffold` (its `title:` creates the `AppBar`,
+//! the single child is the body) in `routes.rs`, with its
+//! page binding in `bindings.rs`.
 
 #[path = "bindings.rs"]
 mod bindings;
@@ -17,30 +18,9 @@ pub fn app() -> impl Application {
     app! {
         title: "Contador Kairux",
         theme: light,
-        initial_binding: bindings::AppBindings,
         initial_route: routes::AppRoutes::initial(),
         pages: routes::AppRoutes::pages(),
     }
-}
-
-/// Screen bar built with the declarative `AppBar` widget: the
-/// themed title text (from the `AppMeta` binding, with a
-/// literal fallback) fills its `title` slot.
-fn app_bar(ctx: &mut BuildContext) -> View {
-    let title_text = ctx
-        .service::<bindings::AppMeta>()
-        .map(|meta| meta.bar_title.to_string())
-        .unwrap_or_else(|| "Contador".to_string());
-    let title = ctx.theme().styled_text(
-        title_text,
-        ctx.theme().typography.title,
-        ctx.theme().colors.on_surface,
-    );
-    ui!(ctx;
-        AppBar {
-            title: title
-        }
-    )
 }
 
 /// Centered card shell bounded to 420 logical px: the declarative

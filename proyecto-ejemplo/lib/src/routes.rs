@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use kairux::prelude::*;
 
-use super::{app_bar, bindings, counter_card};
+use super::{bindings, counter_card};
 
 /// Route names and page table of the app.
 pub struct AppRoutes;
@@ -45,11 +45,10 @@ fn counter_page(ctx: &mut BuildContext, get: &Get) -> View {
         .map(|meta| meta.heading)
         .unwrap_or("Valor actual");
     let value = ctx.observe(&controller.value());
-    let bar = app_bar(ctx);
     let go_about = get.clone();
     ui!(ctx;
         Scaffold {
-            app_bar: bar
+            title: "Contador"
             Center {
                 Column {
                     spacing: 12
@@ -66,11 +65,10 @@ fn counter_page(ctx: &mut BuildContext, get: &Get) -> View {
 }
 
 fn about_page(ctx: &mut BuildContext, get: &Get) -> View {
-    let bar = app_bar(ctx);
     let back = get.clone();
     ui!(ctx;
         Scaffold {
-            app_bar: bar
+            title: "Acerca de"
             Center {
                 Card {
                     background: ctx.theme().colors.elevated
