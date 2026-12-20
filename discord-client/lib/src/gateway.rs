@@ -28,7 +28,6 @@ impl LocalGateway {
     pub fn new() -> Self {
         Self::default()
     }
-
 }
 
 impl DiscordGateway for LocalGateway {
