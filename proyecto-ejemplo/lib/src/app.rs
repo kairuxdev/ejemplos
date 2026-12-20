@@ -18,10 +18,8 @@ pub fn app() -> impl Application {
     app! {
         title: "Contador Kairux",
         theme: light,
-        locale: "es-CO",
         initial_route: routes::AppRoutes::initial(),
         pages: routes::AppRoutes::pages(),
-        unknown_route: routes::not_found_page,
     }
 }
 
