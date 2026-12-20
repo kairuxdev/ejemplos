@@ -64,6 +64,40 @@ fn counter_page(ctx: &mut BuildContext, get: &Get) -> View {
     )
 }
 
+/// Fallback page for unknown route names (`unknown_route`).
+pub fn not_found_page(ctx: &mut BuildContext, get: &Get) -> View {
+    let route = get.current_route();
+    let back = get.clone();
+    ui!(ctx;
+        Scaffold {
+            title: "No encontrada"
+            Center {
+                Card {
+                    background: ctx.theme().colors.elevated
+                    padding: 24
+                    rounded: 20
+                    elevation: 4
+                    Column {
+                        spacing: 16
+                        stretch: true
+                        Center {
+                            Text(format!("Ruta no encontrada: {route}")) {
+                                size: 20
+                                color: ctx.theme().colors.primary
+                            }
+                        }
+                        Button("Volver") {
+                            on_click: move || back.back()
+                            variant: kairux::widgets::ComponentVariant::Ghost
+                            cursor: CursorKind::Default
+                        }
+                    }
+                }
+            }
+        }
+    )
+}
+
 fn about_page(ctx: &mut BuildContext, get: &Get) -> View {
     let back = get.clone();
     ui!(ctx;

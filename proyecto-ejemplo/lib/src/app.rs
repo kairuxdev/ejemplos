@@ -20,6 +20,7 @@ pub fn app() -> impl Application {
         theme: light,
         initial_route: routes::AppRoutes::initial(),
         pages: routes::AppRoutes::pages(),
+        unknown_route: routes::not_found_page,
     }
 }
 
