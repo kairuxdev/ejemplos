@@ -13,27 +13,14 @@ mod routes;
 use kairux::prelude::*;
 use kairux::{row_or_column, widgets::ComponentVariant};
 
-use routes::{AppRoute, AppRouter};
-
 pub fn app() -> impl Application {
     app! {
         title: "Contador Kairux",
         theme: light,
-        services: bindings::register,
-        let count = ctx.signal(&ctx.local_key("count"), || 0u32);
-        let router = ctx.signal(&ctx.local_key("router"), || Router::new(AppRoute::initial()));
-        let bar = app_bar(ctx);
-        home: Scaffold {
-            app_bar: bar
-            page_host(ctx, &router, &count) {}
-        }
+        initial_binding: bindings::AppBindings,
+        initial_route: routes::AppRoutes::initial(),
+        pages: routes::AppRoutes::pages(),
     }
-}
-
-/// Routes the active page: the `home` body delegates to the
-/// route table in `routes.rs`.
-fn page_host(ctx: &mut BuildContext, router: &Signal<AppRouter>, count: &Signal<u32>) -> View {
-    routes::page(ctx, router, count)
 }
 
 /// Screen bar built with the declarative `AppBar` widget: the
@@ -42,7 +29,7 @@ fn page_host(ctx: &mut BuildContext, router: &Signal<AppRouter>, count: &Signal<
 fn app_bar(ctx: &mut BuildContext) -> View {
     let title_text = ctx
         .service::<bindings::AppMeta>()
-        .map(|meta| meta.bar_title().to_string())
+        .map(|meta| meta.bar_title.to_string())
         .unwrap_or_else(|| "Contador".to_string());
     let title = ctx.theme().styled_text(
         title_text,
@@ -59,7 +46,12 @@ fn app_bar(ctx: &mut BuildContext) -> View {
 /// Centered card shell bounded to 420 logical px: the declarative
 /// card content lives in `ui!(ctx; ...)` and only the
 /// `ConstrainedBox` max-width wrapper stays as a builder.
-fn counter_card(ctx: &mut BuildContext, value: u32, count: &Signal<u32>) -> View {
+fn counter_card(
+    ctx: &mut BuildContext,
+    value: u32,
+    controller: &bindings::CounterController,
+    heading: &str,
+) -> View {
     let card = ui!(ctx;
         Card {
             background: ctx.theme().colors.elevated
@@ -70,7 +62,7 @@ fn counter_card(ctx: &mut BuildContext, value: u32, count: &Signal<u32>) -> View
                 spacing: 16
                 stretch: true
                 Center {
-                    Text("Valor actual") {
+                    Text(heading) {
                         size: 14
                         color: ctx.theme().colors.on_surface
                     }
@@ -81,7 +73,7 @@ fn counter_card(ctx: &mut BuildContext, value: u32, count: &Signal<u32>) -> View
                         color: ctx.theme().colors.primary
                     }
                 }
-                controls(ctx, count) {}
+                controls(ctx, controller) {}
             }
         }
     );
@@ -97,10 +89,10 @@ fn counter_card(ctx: &mut BuildContext, value: u32, count: &Signal<u32>) -> View
 /// side by side when there is room and stack on narrow windows.
 /// `cursor: Default` keeps the arrow cursor instead of switching
 /// to a hand over the controls.
-fn controls(ctx: &mut BuildContext, count: &Signal<u32>) -> View {
-    let add = count.clone();
-    let subtract = count.clone();
-    let reset = count.clone();
+fn controls(ctx: &mut BuildContext, controller: &bindings::CounterController) -> View {
+    let add = controller.value();
+    let subtract = controller.value();
+    let reset = controller.value();
     let sumar = ui!(ctx; Button("Sumar") {
         on_click: move || add.update(|value| *value = value.saturating_add(1))
         variant: ComponentVariant::Primary

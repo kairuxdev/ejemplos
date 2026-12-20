@@ -1,88 +1,102 @@
-//! Route table (the `getPages` + `initialRoute` roles): every
-//! page of the app is declared here as a typed route value
-//! and dispatched by `page`.
+//! Route table (the GetX `AppRoutes`/`getPages` role):
+//! stable route names, the initial route, and one
+//! `GetPage` per page with its page binding.
 //!
-//! Navigation state is a `Router<AppRoute>` held in a
-//! signal by the `app!` declaration; pages navigate by
-//! updating that signal (`push`/`pop`), and the build
-//! observes it so the active page rebuilds. Arguments
-//! travel as enum payloads — there are no string routes.
+//! Pages receive a `Get` handle and navigate with
+//! `get.to_named(...)` / `get.back()` — no logic of
+//! navigation lives in `app.rs` or `main.rs`.
+
+use std::sync::Arc;
 
 use kairux::prelude::*;
 
-use super::counter_card;
+use super::{app_bar, bindings, counter_card};
 
-/// Typed application routes. Add a variant (with payload)
-/// per page; `page` below is the only dispatch site.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AppRoute {
-    Counter,
-    About,
-}
+/// Route names and page table of the app.
+pub struct AppRoutes;
 
-impl AppRoute {
-    /// Initial route (the `initialRoute` role).
-    pub fn initial() -> Self {
-        Self::Counter
+impl AppRoutes {
+    pub const COUNTER: &'static str = "/counter";
+    pub const ABOUT: &'static str = "/about";
+
+    /// Initial route (the `getInitialRoute()` role).
+    pub fn initial() -> &'static str {
+        Self::COUNTER
+    }
+
+    /// Page table (the `getPages()` role).
+    pub fn pages() -> Vec<GetPage> {
+        vec![
+            GetPage::new(Self::COUNTER, counter_page).binding(bindings::CounterBinding),
+            GetPage::new(Self::ABOUT, about_page),
+        ]
     }
 }
 
-/// The app's router type: a typed stack over `AppRoute`.
-pub type AppRouter = Router<AppRoute>;
-
-/// Page dispatch: builds the active route's page.
-pub fn page(ctx: &mut BuildContext, router: &Signal<AppRouter>, count: &Signal<u32>) -> View {
-    let current = ctx.observe(router);
-    current.view(ctx, |ctx, route| match route {
-        AppRoute::Counter => counter_page(ctx, router, count),
-        AppRoute::About => about_page(ctx, router),
-    })
-}
-
-fn counter_page(ctx: &mut BuildContext, router: &Signal<AppRouter>, count: &Signal<u32>) -> View {
-    let value = ctx.observe(count);
-    let nav = router.clone();
-    let card = counter_card(ctx, value, count);
-    let about = ui!(ctx; Button("Acerca de") {
-        on_click: move || nav.update(|router| router.push(AppRoute::About))
-        variant: kairux::widgets::ComponentVariant::Ghost
-        cursor: CursorKind::Default
-    });
-    kairux::widgets::Center::new(kairux::column([card, about]).gap(12)).build()
-}
-
-fn about_page(ctx: &mut BuildContext, router: &Signal<AppRouter>) -> View {
-    let nav = router.clone();
+fn counter_page(ctx: &mut BuildContext, get: &Get) -> View {
+    // Page-scoped services from `CounterBinding`; the
+    // fallbacks only serve context-free previews, where no
+    // binding ran.
+    let controller = ctx
+        .service::<bindings::CounterController>()
+        .unwrap_or_else(|| Arc::new(bindings::CounterController::new()));
+    let heading = ctx
+        .service::<bindings::CounterMeta>()
+        .map(|meta| meta.heading)
+        .unwrap_or("Valor actual");
+    let value = ctx.observe(&controller.value());
+    let bar = app_bar(ctx);
+    let go_about = get.clone();
     ui!(ctx;
-        Center {
-            Card {
-                background: ctx.theme().colors.elevated
-                padding: 24
-                rounded: 20
-                elevation: 4
+        Scaffold {
+            app_bar: bar
+            Center {
                 Column {
-                    spacing: 16
-                    stretch: true
-                    Center {
-                        Text("Acerca de") {
-                            size: 20
-                            color: ctx.theme().colors.primary
-                        }
-                    }
-                    Center {
-                        Text("Ejemplo declarativo con rutas tipadas y bindings de servicios.") {
-                            size: 14
-                            color: ctx.theme().colors.on_surface
-                        }
-                    }
-                    Button("Volver") {
-                        on_click: move || {
-                            nav.update(|router| {
-                                router.pop();
-                            })
-                        }
+                    spacing: 12
+                    counter_card(ctx, value, &controller, heading) {}
+                    Button("Acerca de") {
+                        on_click: move || go_about.to_named(AppRoutes::ABOUT)
                         variant: kairux::widgets::ComponentVariant::Ghost
                         cursor: CursorKind::Default
+                    }
+                }
+            }
+        }
+    )
+}
+
+fn about_page(ctx: &mut BuildContext, get: &Get) -> View {
+    let bar = app_bar(ctx);
+    let back = get.clone();
+    ui!(ctx;
+        Scaffold {
+            app_bar: bar
+            Center {
+                Card {
+                    background: ctx.theme().colors.elevated
+                    padding: 24
+                    rounded: 20
+                    elevation: 4
+                    Column {
+                        spacing: 16
+                        stretch: true
+                        Center {
+                            Text("Acerca de") {
+                                size: 20
+                                color: ctx.theme().colors.primary
+                            }
+                        }
+                        Center {
+                            Text("Ejemplo declarativo con rutas tipadas y bindings de servicios.") {
+                                size: 14
+                                color: ctx.theme().colors.on_surface
+                            }
+                        }
+                        Button("Volver") {
+                            on_click: move || back.back()
+                            variant: kairux::widgets::ComponentVariant::Ghost
+                            cursor: CursorKind::Default
+                        }
                     }
                 }
             }

@@ -1,32 +1,69 @@
-//! App-scoped bindings (the `initialBinding` role): shared
-//! services registered once before the first build through
-//! the `services:` entry of `app!`.
-//!
-//! Pages resolve services with `ctx.service::<T>()`;
-//! `BuildContext::with_service` shadows one for a subtree
-//! (page-scoped bindings live in the page builders under
-//! `routes.rs`).
-
-use std::sync::Arc;
+//! Bindings (the GetX `Bindings` role): each binding puts
+//! the shared services of its scope with
+//! `registry.put(...)` — app-scoped in `AppBindings`,
+//! page-scoped in `CounterBinding` (visible only while the
+//! counter page is the active entry).
 
 use kairux::prelude::*;
 
-/// Shared app metadata. Resolved by pages instead of
-/// hardcoding literals, with a literal fallback when the
-/// service is absent (context-free previews).
+/// Shared app metadata, resolved by pages through
+/// `ctx.service::<AppMeta>()` (with a literal fallback in
+/// `app_bar` for context-free previews).
 pub struct AppMeta {
     pub bar_title: &'static str,
 }
 
-impl AppMeta {
-    pub fn bar_title(&self) -> &'static str {
-        self.bar_title
+/// App-scoped binding (the `initialBinding` role).
+pub struct AppBindings;
+
+impl Bindings for AppBindings {
+    fn dependencies(&self, registry: &mut ServiceRegistry) {
+        registry.put(AppMeta {
+            bar_title: "Contador",
+        });
     }
 }
 
-/// Registration entry point named by `services:` in `app!`.
-pub fn register(registry: &mut ServiceRegistry) {
-    registry.provide(Arc::new(AppMeta {
-        bar_title: "Contador",
-    }));
+/// Counter page state (the GetX controller role): a plain
+/// struct holding the counter signal, created by
+/// `CounterBinding` and resolved by the page.
+pub struct CounterController {
+    value: Signal<u32>,
+}
+
+impl CounterController {
+    pub fn new() -> Self {
+        Self {
+            value: Signal::new(0),
+        }
+    }
+
+    /// Handle to the count signal (observe in builds,
+    /// update from click callbacks).
+    pub fn value(&self) -> Signal<u32> {
+        self.value.clone()
+    }
+}
+
+impl Default for CounterController {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Counter page copy.
+pub struct CounterMeta {
+    pub heading: &'static str,
+}
+
+/// Page-scoped binding for the counter page.
+pub struct CounterBinding;
+
+impl Bindings for CounterBinding {
+    fn dependencies(&self, registry: &mut ServiceRegistry) {
+        registry.put(CounterMeta {
+            heading: "Valor actual",
+        });
+        registry.put(CounterController::new());
+    }
 }
