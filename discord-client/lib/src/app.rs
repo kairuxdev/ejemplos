@@ -1462,28 +1462,40 @@ impl Application for App {
         let spacing = theme.tokens.spacing;
         let pad = |value: f32| value.round() as usize;
 
-        // --- Server rail ---
+        // --- Server rail (fixed narrow column, settings
+        // pinned to the bottom as an icon button) ---
         let mut rail_children = Vec::new();
         for (index, server) in servers.iter().enumerate() {
             rail_children.push(server_item(&theme, server, index, index == server_idx));
         }
+        rail_children.push(kairux::widgets::expanded(
+            kairux::widgets::SizedBox::new().build(),
+        ));
         rail_children.push(
-            Button::new("Ajustes")
+            Button::new("")
                 .id(SETTINGS_ID)
                 .variant_with_theme(&theme, ComponentVariant::Secondary)
-                .leading(GearIconPaint::view(
+                .child(GearIconPaint::view(
                     theme.colors.on_secondary_container,
                     theme.colors.secondary_container,
                 ))
+                .semantics_label("Ajustes")
+                .rounded(theme.tokens.shape.full.round() as usize)
                 .padding(pad(spacing.sm))
                 .build(),
         );
         let rail = Column::new()
             .spacing(pad(spacing.md))
             .padding(pad(spacing.md))
+            .cross_alignment(kairux::CrossAxisAlignment::Center)
             .children(rail_children)
             .build();
-        let rail = rail.background(theme.colors.tertiary_container);
+        let rail = kairux::widgets::SizedBox::new()
+            .width(84)
+            .height((logical_h - 56.0).max(160.0) as usize)
+            .child(rail)
+            .background(theme.colors.tertiary_container)
+            .build();
 
         // --- Channel sidebar ---
         let server = &servers[server_idx];
@@ -1505,6 +1517,10 @@ impl Application for App {
             let selected = index == channel_idx && !channel.voice;
             sidebar_children.push(channel_item(&theme, channel, index, selected));
         }
+        // User panel pinned to the sidebar bottom.
+        sidebar_children.push(kairux::widgets::expanded(
+            kairux::widgets::SizedBox::new().build(),
+        ));
         sidebar_children.push(user_panel(&theme));
         // Compact (phone) layout: the channel sidebar is
         // replaced by a chip row over the messages so the
@@ -1532,7 +1548,7 @@ impl Application for App {
         // --- Main column ---
         let channel = &server.channels[channel_idx];
         let members_w = if members_shown { 200usize } else { 0 };
-        let composer_w = (logical_w - 76.0 - sidebar_width as f32 - members_w as f32 - 210.0)
+        let composer_w = (logical_w - 84.0 - sidebar_width as f32 - members_w as f32 - 210.0)
             .max(120.0) as usize;
         // Available height already shrinks when the virtual
         // keyboard opens (adjustResize host), which keeps
