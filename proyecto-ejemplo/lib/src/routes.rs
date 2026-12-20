@@ -44,6 +44,11 @@ fn counter_page(ctx: &mut BuildContext, get: &Get) -> View {
         .service::<bindings::CounterMeta>()
         .map(|meta| meta.heading)
         .unwrap_or("Valor actual");
+    let heading = if ctx.locale().starts_with("en") {
+        "Current value"
+    } else {
+        heading
+    };
     let value = ctx.observe(&controller.value());
     let go_about = get.clone();
     ui!(ctx;
