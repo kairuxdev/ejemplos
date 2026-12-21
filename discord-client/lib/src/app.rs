@@ -1490,9 +1490,14 @@ impl Application for App {
             .cross_alignment(kairux::CrossAxisAlignment::Center)
             .children(rail_children)
             .build();
+        // Body height below the 56px app bar: side panels
+        // take it explicitly so their bottom-pinned content
+        // (user panel, settings) sits at the window bottom
+        // at every height, not at their natural content end.
+        let body_h = (logical_h - 56.0).max(160.0) as usize;
         let rail = kairux::widgets::SizedBox::new()
             .width(84)
-            .height((logical_h - 56.0).max(160.0) as usize)
+            .height(body_h)
             .child(rail)
             .background(theme.colors.tertiary_container)
             .build();
@@ -1540,6 +1545,7 @@ impl Application for App {
                 .build();
             kairux::widgets::SizedBox::new()
                 .width(sidebar_width)
+                .height(body_h)
                 .child(sidebar)
                 .background(theme.colors.elevated)
                 .build()
@@ -1547,7 +1553,7 @@ impl Application for App {
 
         // --- Main column ---
         let channel = &server.channels[channel_idx];
-        let members_w = if members_shown { 200usize } else { 0 };
+        let members_w = if members_shown { 216usize } else { 0 };
         let composer_w = (logical_w - 84.0 - sidebar_width as f32 - members_w as f32 - 210.0)
             .max(120.0) as usize;
         // Available height already shrinks when the virtual
@@ -1690,7 +1696,8 @@ impl Application for App {
             }
             Some(
                 kairux::widgets::SizedBox::new()
-                    .width(200)
+                    .width(216)
+                    .height(body_h)
                     .child(
                         Column::new()
                             .spacing(pad(spacing.sm))
@@ -2041,5 +2048,72 @@ impl Application for App {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kairux::runtime::Runtime;
+
+    fn runtime_at(width: usize, height: usize) -> Runtime<App> {
+        let config = Application::config(&App::new())
+            .unwrap()
+            .with_dimensions(width, height)
+            .with_backend_preference(kairux::BackendPreference::Cpu);
+        let mut runtime = Runtime::new(config, App::new()).unwrap();
+        runtime.render().unwrap();
+        if let Ok(dir) = std::env::var("DISCORD_DUMP_DIR") {
+            let path = format!("{dir}/discord-{width}x{height}.ppm");
+            let mut file = std::fs::File::create(&path).unwrap();
+            runtime.frame().write_ppm(&mut file).unwrap();
+        }
+        runtime
+    }
+
+    fn label_list(runtime: &Runtime<App>) -> Vec<String> {
+        runtime
+            .semantics_tree()
+            .iter()
+            .filter_map(|node| node.label.clone())
+            .collect()
+    }
+
+    fn button_bounds(runtime: &Runtime<App>, label: &str) -> (f32, f32, f32, f32) {
+        runtime
+            .semantics_tree()
+            .iter()
+            .find(|node| node.button_id.is_some() && node.label.as_deref() == Some(label))
+            .map(|node| node.bounds)
+            .unwrap_or_else(|| panic!("button {label} missing"))
+    }
+
+    /// One build, three distributions (07C): compact shows
+    /// channel chips over the messages, medium adds the
+    /// sidebar without members, expanded adds the members
+    /// panel — plus a short landscape window where the
+    /// composer must stay inside the frame.
+    #[test]
+    fn responsive_distributions_render_their_panels() {
+        let compact = runtime_at(480, 800);
+        let labels = label_list(&compact);
+        assert!(labels.iter().any(|l| l == "# general"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "EN LÍNEA"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "Sala de voz"), "{labels:?}");
+
+        let medium = runtime_at(700, 500);
+        let labels = label_list(&medium);
+        assert!(labels.iter().any(|l| l == "Sala de voz"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "EN LÍNEA"), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "Miembros"), "{labels:?}");
+
+        let expanded = runtime_at(1280, 800);
+        let labels = label_list(&expanded);
+        assert!(labels.iter().any(|l| l == "EN LÍNEA"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "Miembros"), "{labels:?}");
+
+        let short = runtime_at(1000, 360);
+        let (_, y, _, h) = button_bounds(&short, "Enviar");
+        assert!(y + h <= 360.0, "composer send button outside: y={y} h={h}");
     }
 }
