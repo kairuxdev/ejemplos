@@ -56,6 +56,7 @@ fn animation_cost() {
     runtime.render().unwrap();
     let start = Instant::now();
     let mut times = Vec::new();
+    let (mut layouts, mut composes, mut rasters) = (Vec::new(), Vec::new(), Vec::new());
     let mut rebuilt = 0;
     for i in 1..=330 {
         let stamp = Instant::now();
@@ -64,17 +65,27 @@ fn animation_cost() {
             .unwrap();
         if i > 30 && out.rendered {
             times.push(stamp.elapsed().as_micros());
+            let stats = runtime.frame().frame_stats();
+            layouts.push(stats.layout_duration.as_micros());
+            composes.push(stats.composition_duration.as_micros());
+            rasters.push(stats.raster_duration.as_micros());
             rebuilt += out.rebuilt as usize;
         }
     }
     assert!(times.len() >= 290);
     times.sort();
+    layouts.sort();
+    composes.sort();
+    rasters.sort();
     let n = times.len();
     println!(
-        "300 steps | drawn {n} rebuilt {rebuilt} median {} us p95 {} us total {} us",
+        "300 steps | drawn {n} rebuilt {rebuilt} median {} us p95 {} us total {} us | layout {} us compose {} us raster {} us",
         times[n / 2],
         times[n * 95 / 100],
-        times.iter().sum::<u128>()
+        times.iter().sum::<u128>(),
+        layouts[layouts.len() / 2],
+        composes[composes.len() / 2],
+        rasters[rasters.len() / 2],
     );
 }
 

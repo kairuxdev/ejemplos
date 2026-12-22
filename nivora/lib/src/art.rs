@@ -152,42 +152,82 @@ pub(super) fn icon(kind: IconKind, size: f32, color: Color) -> View {
 }
 
 // ---------- planet canvas ----------
-// RgbImage borrows static RGB bytes. Keep one raster per world regardless
-// of the number of window resizes, at most 3 × 700 × 640 × 3 bytes.
-pub(super) fn backdrop(world: World, unit: f32) -> View {
-    use std::sync::OnceLock;
-    static CACHE: [OnceLock<Option<Vec<u8>>>; WORLDS.len()] =
-        [const { OnceLock::new() }; WORLDS.len()];
-    let index = WORLDS.iter().position(|w| w.name == world.name).unwrap();
-    let bytes = CACHE[index].get_or_init(|| {
-        let mut frame = kairux::Frame::new(700, 640, BG).ok()?;
-        frame
-            .render(
-                &Custom::from_paint(PlanetArt {
-                    unit: 1.0,
-                    tint: world.tint,
-                })
-                .build(),
-            )
-            .ok()?;
-        Some(
-            frame
-                .pixels()
-                .iter()
-                .flat_map(|c| [c.0, c.1, c.2])
-                .collect(),
-        )
-    });
+pub(super) fn backdrop(world: World, unit: f32, density: f32) -> View {
+    // Size-keyed raster cache: the planet is rasterized
+    // once at the exact physical pixel size it will be
+    // displayed at (logical size x density), so the blit
+    // is 1:1 and sharp at any window size or density.
+    // The single-entry cache regenerates only when the
+    // world or the physical size changes; oversized
+    // targets fall back to live vector paint.
     let art = PlanetArt {
         unit,
         tint: world.tint,
     };
-    let (w, h) = art.measure();
-    match bytes
-        .as_ref()
-        .and_then(|buf| kairux::widgets::RgbImage::new(buf, 700, 640))
-    {
-        Some(image) => image.cover(w, h).build(),
+    let (logical_w, logical_h) = art.measure();
+    let density = if density.is_finite() && density > 0.0 {
+        density
+    } else {
+        1.0
+    };
+    let scaled = PlanetArt {
+        unit: unit * density,
+        tint: world.tint,
+    };
+    let (px_w, px_h) = scaled.measure();
+    if px_w == 0 || px_h == 0 || px_w > 2048 || px_h > 2048 {
+        return Custom::from_paint(art).build();
+    }
+    let index = WORLDS
+        .iter()
+        .position(|w| w.name == world.name)
+        .unwrap_or(0);
+    struct CacheEntry {
+        world: usize,
+        px_w: usize,
+        px_h: usize,
+        bytes: std::sync::Arc<[u8]>,
+    }
+    static CACHE: std::sync::Mutex<Option<CacheEntry>> = std::sync::Mutex::new(None);
+    let bytes = {
+        let mut guard = CACHE.lock().unwrap();
+        let hit = guard
+            .as_ref()
+            .filter(|entry| entry.world == index && entry.px_w == px_w && entry.px_h == px_h)
+            .map(|entry| entry.bytes.clone());
+        match hit {
+            Some(bytes) => bytes,
+            None => {
+                let rendered = (|| {
+                    let mut frame = kairux::Frame::new(px_w, px_h, BG).ok()?;
+                    frame.render(&Custom::from_paint(scaled).build()).ok()?;
+                    Some(
+                        frame
+                            .pixels()
+                            .iter()
+                            .flat_map(|c| [c.0, c.1, c.2])
+                            .collect::<Vec<u8>>(),
+                    )
+                })();
+                match rendered {
+                    Some(vec) => {
+                        let arc: std::sync::Arc<[u8]> =
+                            std::sync::Arc::from(vec.into_boxed_slice());
+                        *guard = Some(CacheEntry {
+                            world: index,
+                            px_w,
+                            px_h,
+                            bytes: arc.clone(),
+                        });
+                        arc
+                    }
+                    None => return Custom::from_paint(art).build(),
+                }
+            }
+        }
+    };
+    match kairux::widgets::RgbImage::new_shared(bytes, px_w, px_h) {
+        Some(image) => image.cover(logical_w, logical_h).build(),
         None => Custom::from_paint(art).build(),
     }
 }

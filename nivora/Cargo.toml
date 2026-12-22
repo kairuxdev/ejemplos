@@ -9,7 +9,7 @@ name = "nivora"
 path = "lib/main.rs"
 
 [dependencies]
-kairux = { version = "0.0.4", git = "https://github.com/kairuxdev/kairux.git", rev = "7bb5fe68cfad40b6e000c4a5ebc4f9b8891bdb5e" }
+kairux = { version = "0.0.5", git = "https://github.com/kairuxdev/kairux.git", rev = "5b1de72f086ff24abdf2adab1fbea2b686c34757" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-kairux = { version = "0.0.4", git = "https://github.com/kairuxdev/kairux.git", rev = "7bb5fe68cfad40b6e000c4a5ebc4f9b8891bdb5e", features = ["vulkan"] }
+kairux = { version = "0.0.5", git = "https://github.com/kairuxdev/kairux.git", rev = "5b1de72f086ff24abdf2adab1fbea2b686c34757", features = ["vulkan"] }

@@ -1,4 +1,4 @@
-//! NIVORA — showcase app built with Kairux 0.0.4.
+//! NIVORA — showcase app built with Kairux 0.0.5.
 //! Dark space-dashboard UI: header nav, hero with a live
 //! Canvas planet, stats rail, and five telemetry cards.
 //! Data ticks in real time through the existing runtime
@@ -112,10 +112,21 @@ impl Application for App {
             live.phase.set((t / 10.0).fract() as f32);
         }
         const CONTACT: u32 = 7 * 3600 + 26 * 60;
-        live.seconds_left.set(CONTACT - t as u32 % (CONTACT + 1));
+        // Only notify on real changes: setting an equal
+        // value still invalidates observers, which would
+        // rebuild their regions every tick for nothing.
+        let secs = CONTACT - t as u32 % (CONTACT + 1);
+        if live.seconds_left.get() != secs {
+            live.seconds_left.set(secs);
+        }
         let d = ((41.2 + 0.5 * (t * 0.1).sin()) * 10.0).round() / 10.0;
-        live.distance.set(d as f32);
-        live.missions.set(3 + (t as u32 / 24) % 2);
+        if live.distance.get() != d as f32 {
+            live.distance.set(d as f32);
+        }
+        let missions = 3 + (t as u32 / 24) % 2;
+        if live.missions.get() != missions {
+            live.missions.set(missions);
+        }
         // Observed signals already invalidate their consumers. A global
         // invalidation here would defeat retained animation regions.
         TickOutcome::new(false, true)
@@ -125,23 +136,47 @@ impl Application for App {
         let live = self.claim_live(ctx);
         self.reduced
             .store(ctx.reduced_motion(), std::sync::atomic::Ordering::Relaxed);
-        let world = WORLDS[ctx.observe(&live.world)];
-        let secs = ctx.observe(&live.seconds_left);
-        let missions = ctx.observe(&live.missions);
-        let distance = ctx.observe(&live.distance) + world.offset;
-        let active_tab = ctx.observe(&live.navigation.active);
         let m = Metrics::from_viewport(ctx.viewport());
 
+        // Retained regions: telemetry signals (phase,
+        // countdown, distance, missions) are observed only
+        // inside the regions that render them, so a tick
+        // rebuilds the small animated regions (satellite,
+        // wave, trajectory) instead of the whole dashboard.
+        // The header is retained too: tab/pause/speed
+        // changes rebuild only the header region.
+        let header_live = live.clone();
+        let header_region = ctx.retained("header", move |ctx| {
+            let m = Metrics::from_viewport(ctx.viewport());
+            let tab = ctx.observe(&header_live.navigation.active);
+            header(ctx, tab, m.compact, &header_live)
+        });
+        let hero_live = live.clone();
+        let hero_region = ctx.retained("hero", move |ctx| {
+            let m = Metrics::from_viewport(ctx.viewport());
+            let world = WORLDS[ctx.observe(&hero_live.world)];
+            let tab = ctx.observe(&hero_live.navigation.active);
+            hero(ctx, &hero_live, tab, &m, world)
+        });
+        let section_live = live.clone();
+        let section_region = ctx.retained("section", move |ctx| {
+            let m = Metrics::from_viewport(ctx.viewport());
+            let world = WORLDS[ctx.observe(&section_live.world)];
+            let tab = ctx.observe(&section_live.navigation.active);
+            let secs = ctx.observe(&section_live.seconds_left);
+            let distance = ctx.observe(&section_live.distance) + world.offset;
+            section(ctx, &section_live, secs, distance, &m, world, tab)
+        });
         let content = Column::new()
             .stretch()
             .spacing(m.root_spacing)
-            .child(hero(ctx, &live, missions, distance, active_tab, &m, world))
-            .child(section(ctx, &live, secs, distance, &m, world, active_tab))
+            .child(hero_region)
+            .child(section_region)
             .build();
         let dashboard = Column::new()
             .stretch()
             .spacing(m.root_spacing)
-            .child(header(ctx, active_tab, m.compact, &live))
+            .child(header_region)
             .child(
                 ScrollView::new(live.navigation.scroll.scroll_id())
                     .controller(live.navigation.scroll.clone())
@@ -392,15 +427,7 @@ fn pill_button(
 }
 
 // ---------- hero ----------
-fn hero(
-    ctx: &mut BuildContext,
-    live: &Live,
-    missions: u32,
-    distance: f32,
-    tab: Tab,
-    m: &Metrics,
-    world: World,
-) -> View {
+fn hero(ctx: &mut BuildContext, live: &Live, tab: Tab, m: &Metrics, world: World) -> View {
     let world_name = world.name.to_uppercase();
     let (first, second, caption) = match tab {
         Tab::Worlds => (world_name.as_str(), "ORBIT.", world.terrain),
@@ -484,7 +511,7 @@ fn hero(
     let unit = m.planet_unit;
     let phase = live.phase.clone();
     let planet = Stack::new()
-        .child(backdrop(world, unit))
+        .child(backdrop(world, unit, ctx.viewport().density))
         .child(ctx.retained("satellite", move |ctx| {
             let pos = orbit(unit, ctx.observe(&phase));
             Positioned::new(Custom::from_paint(Satellite))
@@ -497,20 +524,30 @@ fn hero(
     if m.compact {
         // Narrow widths: stack title, planet, then a
         // horizontal stats row instead of the side rail.
-        let stats_row = Row::new()
-            .main_alignment(kairux::MainAxisAlignment::SpaceBetween)
-            .spacing(18)
-            .child(stat_block(
-                IconKind::Target,
-                &format!("{missions}"),
-                "ACTIVE\nMISSIONS",
-            ))
-            .child(stat_block(IconKind::Layers, "18", "MONITORED\nWORLDS"))
-            .child(stat_block(
-                IconKind::SignalBars,
-                &format!("{distance:.1} LY"),
-                "FARTHEST\nTARGET",
-            ));
+        // The stats are a retained region observing only
+        // missions/distance, so telemetry ticks do not
+        // rebuild the hero text or planet.
+        let stats_live = live.clone();
+        let stats_offset = world.offset;
+        let stats_row = ctx.retained("hero-stats", move |ctx| {
+            let missions = ctx.observe(&stats_live.missions);
+            let distance = ctx.observe(&stats_live.distance) + stats_offset;
+            Row::new()
+                .main_alignment(kairux::MainAxisAlignment::SpaceBetween)
+                .spacing(18)
+                .child(stat_block(
+                    IconKind::Target,
+                    &format!("{missions}"),
+                    "ACTIVE\nMISSIONS",
+                ))
+                .child(stat_block(IconKind::Layers, "18", "MONITORED\nWORLDS"))
+                .child(stat_block(
+                    IconKind::SignalBars,
+                    &format!("{distance:.1} LY"),
+                    "FARTHEST\nTARGET",
+                ))
+                .build()
+        });
         let col = Column::new()
             .stretch()
             .spacing(20)
@@ -520,19 +557,26 @@ fn hero(
         return kairux::CtxWidget::build_with_context(col, ctx);
     }
 
-    let stats = Column::new()
-        .spacing(26)
-        .child(stat_block(
-            IconKind::Target,
-            &missions.to_string(),
-            "ACTIVE\nMISSIONS",
-        ))
-        .child(stat_block(IconKind::Layers, "18", "MONITORED\nWORLDS"))
-        .child(stat_block(
-            IconKind::SignalBars,
-            &format!("{distance:.1} LY"),
-            "FARTHEST\nTARGET",
-        ));
+    let stats_live = live.clone();
+    let stats_offset = world.offset;
+    let stats = ctx.retained("hero-stats", move |ctx| {
+        let missions = ctx.observe(&stats_live.missions);
+        let distance = ctx.observe(&stats_live.distance) + stats_offset;
+        Column::new()
+            .spacing(26)
+            .child(stat_block(
+                IconKind::Target,
+                &missions.to_string(),
+                "ACTIVE\nMISSIONS",
+            ))
+            .child(stat_block(IconKind::Layers, "18", "MONITORED\nWORLDS"))
+            .child(stat_block(
+                IconKind::SignalBars,
+                &format!("{distance:.1} LY"),
+                "FARTHEST\nTARGET",
+            ))
+            .build()
+    });
     Row::new()
         .cross_alignment(CENTER)
         .min_height(m.hero_h as usize)
