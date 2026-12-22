@@ -1,5 +1,5 @@
 use super::*;
-use kairux::runtime::{Event, PointerButton, Runtime, SurfaceMetrics};
+use kairux::runtime::{CursorKind, Event, PointerButton, PointerDevice, Runtime, SurfaceMetrics};
 use std::time::Instant;
 
 fn tap(rt: &mut Runtime<App>, x: usize, y: usize) {
@@ -8,6 +8,88 @@ fn tap(rt: &mut Runtime<App>, x: usize, y: usize) {
     rt.dispatch(Event::pointer_up(PointerButton::Primary, x, y))
         .unwrap();
     rt.flush().unwrap();
+}
+
+/// Taps the topmost button carrying `label` (header nav
+/// wins over hero pills with the same text).
+fn tap_label(rt: &mut Runtime<App>, label: &str) {
+    tap_at(rt, label, false);
+}
+
+/// Taps the lowest button carrying `label` (hero pills sit
+/// below the header nav with identical labels).
+fn tap_label_lowest(rt: &mut Runtime<App>, label: &str) {
+    tap_at(rt, label, true);
+}
+
+fn tap_at(rt: &mut Runtime<App>, label: &str, lowest: bool) {
+    rt.render().unwrap();
+    let mut nodes: Vec<_> = rt
+        .semantics_tree()
+        .iter()
+        .filter(|node| node.button_id.is_some() && node.label.as_deref() == Some(label))
+        .collect();
+    assert!(!nodes.is_empty(), "button {label} missing from semantics");
+    nodes.sort_by(|a, b| a.bounds.1.partial_cmp(&b.bounds.1).unwrap());
+    let node = if lowest {
+        nodes.last().unwrap()
+    } else {
+        nodes.first().unwrap()
+    };
+    let (x, y) = (
+        (node.bounds.0 + node.bounds.2 / 2.0) as usize,
+        (node.bounds.1 + node.bounds.3 / 2.0) as usize,
+    );
+    tap(rt, x, y);
+}
+
+#[test]
+fn every_button_responds_and_cursor_is_pointer_over_buttons() {
+    let mut rt = fixture();
+    rt.render().unwrap();
+    let live = rt.application().live.lock().unwrap().clone().unwrap();
+
+    // Hover over Pause: pointer cursor (hand), never a cross.
+    let pause = rt
+        .semantics_tree()
+        .iter()
+        .find(|node| node.button_id.is_some() && node.label.as_deref() == Some("Pause"))
+        .map(|node| node.bounds)
+        .expect("pause button");
+    rt.dispatch(Event::Hover {
+        x: (pause.0 + pause.2 / 2.0) as usize,
+        y: (pause.1 + pause.3 / 2.0) as usize,
+        device: PointerDevice::Mouse,
+        pointer: kairux::runtime::PointerId::PRIMARY,
+        time_us: 0,
+    })
+    .unwrap();
+    assert_eq!(rt.current_cursor(), CursorKind::Pointer);
+
+    tap_label(&mut rt, "Pause");
+    assert!(live.paused.get(), "pause did not toggle");
+    tap_label(&mut rt, "Play");
+    assert!(!live.paused.get(), "play did not resume");
+
+    tap_label(&mut rt, "1x");
+    assert_eq!(live.speed.get(), 2, "speed did not cycle");
+
+    for tab in [Tab::Worlds, Tab::Research, Tab::Journal, Tab::Missions] {
+        tap_label(&mut rt, tab.label());
+        assert_eq!(live.navigation.active.get(), tab, "nav {tab:?}");
+    }
+
+    // Hero pill (lowest "Research" match is below the header).
+    tap_label_lowest(&mut rt, "Research");
+    assert_eq!(live.navigation.active.get(), Tab::Research, "hero pill");
+
+    // Worlds tab: NEXT WORLD cycles, select chips jump.
+    tap_label(&mut rt, "Worlds");
+    assert_eq!(live.navigation.active.get(), Tab::Worlds);
+    tap_label(&mut rt, "NEXT WORLD");
+    assert_eq!(live.world.get(), 1, "next world did not cycle");
+    tap_label(&mut rt, "Kepler");
+    assert_eq!(live.world.get(), 0, "world chip did not select");
 }
 
 #[test]
