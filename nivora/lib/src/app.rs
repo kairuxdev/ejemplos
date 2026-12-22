@@ -293,22 +293,21 @@ fn control(
     label: &str,
     action: impl Fn() + Send + Sync + 'static,
 ) -> View {
-    GestureDetector::new()
-        .key(WidgetKey::new("nivora", key))
-        .on_tap(move |_| action())
+    // Real Button: semantics label, focus and pointer
+    // cursor included; the callback registers at the
+    // stable `key` site.
+    Button::new(label)
+        .callback(ctx, key, action)
         .child(
-            Container::new()
-                .padding(9)
-                .rounded(9)
-                .background(Color(15, 37, 55))
-                .child(
-                    Text::new(label)
-                        .size(12.0)
-                        .weight(FontWeight::Bold)
-                        .color(CYAN),
-                ),
+            Text::new(label)
+                .size(12.0)
+                .weight(FontWeight::Bold)
+                .color(CYAN),
         )
-        .build(ctx)
+        .background(Color(15, 37, 55))
+        .rounded(9)
+        .padding(9)
+        .build()
 }
 
 fn header(ctx: &mut BuildContext, active_tab: Tab, compact: bool, live: &Live) -> View {
@@ -317,24 +316,21 @@ fn header(ctx: &mut BuildContext, active_tab: Tab, compact: bool, live: &Live) -
         let label = tab.label();
         let selected = tab == active_tab;
         let nav_target = live.navigation.clone();
-        let item = Container::new()
-            .padding(if compact { 7 } else { 10 })
-            .background(if selected { Color(15, 37, 55) } else { BG })
-            .rounded(10)
-            .child(
-                Text::new(label)
-                    .weight(FontWeight::Bold)
-                    .size(if compact { 12.0 } else { 14.0 })
-                    .color(if selected { CYAN } else { MUTED }),
-            );
         nav = nav.child(
-            GestureDetector::new()
-                .key(WidgetKey::new("nivora", format!("nav-{}", tab.label())))
-                .on_tap(move |_| {
+            Button::new(label)
+                .callback(ctx, &format!("nav-{}", tab.label()), move || {
                     nav_target.open(tab);
                 })
-                .child(item)
-                .build(ctx),
+                .child(
+                    Text::new(label)
+                        .weight(FontWeight::Bold)
+                        .size(if compact { 12.0 } else { 14.0 })
+                        .color(if selected { CYAN } else { MUTED }),
+                )
+                .background(if selected { Color(15, 37, 55) } else { BG })
+                .rounded(10)
+                .padding(if compact { 7 } else { 10 })
+                .build(),
         );
     }
     let brand = Row::new()
@@ -386,44 +382,35 @@ fn pill_button(
     navigation: Navigation,
     tab: Tab,
 ) -> View {
-    let pill = Container::new()
+    Button::new(label)
+        .callback(ctx, &format!("pill-{}", tab.label()), move || {
+            navigation.open(tab);
+        })
         .child(
-            Padding::new(10)
+            Row::new()
+                .spacing(10)
                 .child(
-                    Row::new()
-                        .spacing(10)
-                        .child(
-                            Text::new(label)
-                                .size(12.0)
-                                .weight(FontWeight::Bold)
-                                .color(if primary { Color(8, 12, 20) } else { INK })
-                                .build(),
-                        )
-                        .child(icon(
-                            IconKind::ArrowRight,
-                            14.0,
-                            if primary { Color(8, 12, 20) } else { INK },
-                        )),
+                    Text::new(label)
+                        .size(12.0)
+                        .weight(FontWeight::Bold)
+                        .color(if primary { Color(8, 12, 20) } else { INK })
+                        .build(),
                 )
+                .child(icon(
+                    IconKind::ArrowRight,
+                    14.0,
+                    if primary { Color(8, 12, 20) } else { INK },
+                ))
                 .build(),
         )
-        .build()
         .background(if primary {
             Color(240, 244, 248)
         } else {
             Color(18, 19, 25)
         })
-        .rounded(999);
-    kairux::widgets::GestureDetector::new()
-        .key(kairux::WidgetKey::new(
-            "nivora",
-            format!("pill-{}", tab.label()),
-        ))
-        .on_tap(move |_| {
-            navigation.open(tab);
-        })
-        .child(pill)
-        .build(ctx)
+        .rounded(999)
+        .padding(10)
+        .build()
 }
 
 // ---------- hero ----------
