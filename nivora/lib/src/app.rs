@@ -9,7 +9,8 @@
 #[path = "art.rs"]
 mod art;
 use art::{
-    IconKind, LandscapeArt, MoonArt, Satellite, TrajectoryArt, WaveArt, backdrop, icon, orbit,
+    IconKind, LandscapeArt, MoonArt, MoonDisc, OrbitLine, Satellite, TrajectoryArt, WaveArt, icon,
+    orbit, planet_raster,
 };
 use kairux::prelude::*;
 use kairux::widgets::Custom;
@@ -42,6 +43,7 @@ struct Live {
 pub(crate) struct App {
     live: Mutex<Option<Live>>,
     elapsed: f64,
+    phase_elapsed: f64,
     reduced: std::sync::atomic::AtomicBool,
 }
 
@@ -50,6 +52,7 @@ impl App {
         Self {
             live: Mutex::new(None),
             elapsed: 0.0,
+            phase_elapsed: 0.0,
             reduced: false.into(),
         }
     }
@@ -109,7 +112,20 @@ impl Application for App {
         self.elapsed += elapsed.as_secs_f64() * f64::from(live.speed.get());
         let t = self.elapsed;
         if !self.reduced.load(std::sync::atomic::Ordering::Relaxed) {
-            live.phase.set((t / 10.0).fract() as f32);
+            // Keep visual work at a stable 30 Hz and discard excess lag
+            // instead of replaying missed animation steps in a burst.
+            self.phase_elapsed += elapsed.as_secs_f64();
+            if self.phase_elapsed >= 1.0 / 30.0 {
+                // Advance one raster frame per visual update. Wall-clock
+                // catch-up would turn a delayed frame into a visible spin
+                // jump, so discard the overrun and keep motion uniform.
+                self.phase_elapsed = 0.0;
+                let spin_step = f64::from(live.speed.get()) / 300.0;
+                live.phase
+                    .update(|phase| *phase = (*phase + spin_step as f32).fract());
+            }
+        } else {
+            self.phase_elapsed = 0.0;
         }
         const CONTACT: u32 = 7 * 3600 + 26 * 60;
         // Only notify on real changes: setting an equal
@@ -497,8 +513,34 @@ fn hero(ctx: &mut BuildContext, live: &Live, tab: Tab, m: &Metrics, world: World
 
     let unit = m.planet_unit;
     let phase = live.phase.clone();
+    // Textured sphere: the equirect map is fixed to the
+    // surface; the retained region re-renders only the
+    // spin (normals rotated by the phase), at exact
+    // physical pixel size.
+    let planet_phase = live.phase.clone();
+    let planet_world = live.world.clone();
+    let moon_pos = orbit(unit, 0.16);
     let planet = Stack::new()
-        .child(backdrop(world, unit, ctx.viewport().density))
+        .child(ctx.retained("planet", move |ctx| {
+            let world = WORLDS[ctx.observe(&planet_world).min(WORLDS.len() - 1)];
+            let rotation = ctx.observe(&planet_phase) * std::f32::consts::TAU;
+            let (bytes, pw, ph, lw, lh) =
+                planet_raster(world, unit, ctx.viewport().density, rotation);
+            match kairux::widgets::RgbImage::new_shared(bytes, pw, ph) {
+                Some(image) => image
+                    .cover(lw, lh)
+                    .semantics_label(format!("{} surface", world.name))
+                    .build(),
+                None => kairux::widgets::SizedBox::new().size(lw, lh).build(),
+            }
+        }))
+        .child(Custom::from_paint(OrbitLine { unit }).build())
+        .child(
+            Positioned::new(Custom::from_paint(MoonDisc { unit }))
+                .left((moon_pos.x - 15.0 * unit).max(0.0) as usize)
+                .top((moon_pos.y - 15.0 * unit).max(0.0) as usize)
+                .build(),
+        )
         .child(ctx.retained("satellite", move |ctx| {
             let pos = orbit(unit, ctx.observe(&phase));
             Positioned::new(Custom::from_paint(Satellite))

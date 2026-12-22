@@ -22,6 +22,29 @@ fn tap_label_lowest(rt: &mut Runtime<App>, label: &str) {
     tap_at(rt, label, true);
 }
 
+fn planet_signature(rt: &Runtime<App>, label: &str) -> u64 {
+    let node = rt
+        .semantics_tree()
+        .iter()
+        .find(|node| node.label.as_deref() == Some(label))
+        .expect("planet image semantics");
+    let (x, y, width, height) = node.bounds;
+    let (surface_width, _) = rt.frame().pixel_dimensions();
+    let center_x = (x + width * 0.5) as usize;
+    let center_y = (y + height * 0.5) as usize;
+    let mut signature = 0xcbf2_9ce4_8422_2325u64;
+    for py in center_y.saturating_sub(8)..center_y + 8 {
+        for px in center_x.saturating_sub(8)..center_x + 8 {
+            let color = rt.frame().pixels()[py * surface_width + px];
+            for byte in [color.0, color.1, color.2] {
+                signature ^= u64::from(byte);
+                signature = signature.wrapping_mul(0x100_0000_01b3);
+            }
+        }
+    }
+    signature
+}
+
 fn tap_at(rt: &mut Runtime<App>, label: &str, lowest: bool) {
     rt.render().unwrap();
     let mut nodes: Vec<_> = rt
@@ -105,11 +128,57 @@ fn playback_and_planets() {
     tap(&mut rt, 1320, 41);
     assert_eq!(live.speed.get(), 2);
     rt.application_mut().tick(Duration::from_millis(50));
-    assert!((live.phase.get() - 0.01).abs() < 0.00001);
+    assert!((live.phase.get() - 2.0 / 300.0).abs() < 0.00001);
     rt.flush().unwrap();
     tap(&mut rt, 652, 41);
     tap(&mut rt, 70, 443);
     assert_eq!(live.world.get(), 1);
+}
+
+#[test]
+fn phase_updates_at_most_thirty_times_per_second() {
+    let mut rt = fixture();
+    rt.render().unwrap();
+    let live = rt.application().live.lock().unwrap().clone().unwrap();
+    rt.application_mut().tick(Duration::from_millis(18));
+    assert_eq!(live.phase.get(), 0.0);
+    rt.application_mut().tick(Duration::from_millis(17));
+    assert!(live.phase.get() > 0.0);
+    let first = live.phase.get();
+    rt.application_mut().tick(Duration::from_millis(16));
+    assert_eq!(live.phase.get(), first);
+    rt.application_mut().tick(Duration::from_millis(18));
+    assert!(live.phase.get() > first);
+}
+
+#[test]
+fn delayed_animation_tick_does_not_accumulate_a_burst() {
+    let mut rt = fixture();
+    rt.render().unwrap();
+    let live = rt.application().live.lock().unwrap().clone().unwrap();
+    rt.application_mut().tick(Duration::from_millis(500));
+    let first = live.phase.get();
+    rt.application_mut().tick(Duration::from_millis(16));
+    assert_eq!(live.phase.get(), first);
+    rt.application_mut().tick(Duration::from_millis(18));
+    assert!(live.phase.get() > first);
+}
+
+#[test]
+fn changing_world_updates_the_textured_planet_without_resizing() {
+    let mut rt = fixture();
+    rt.render().unwrap();
+    let kepler = planet_signature(&rt, "Kepler surface");
+    tap_label(&mut rt, "Worlds");
+    tap_label(&mut rt, "NEXT WORLD");
+    rt.render().unwrap();
+    let helios = planet_signature(&rt, "Helios surface");
+    assert_ne!(kepler, helios, "the rendered surface kept the old texture");
+    assert!(
+        rt.semantics_tree()
+            .iter()
+            .all(|node| node.label.as_deref() != Some("Kepler surface"))
+    );
 }
 
 #[test]
@@ -154,7 +223,11 @@ fn animation_cost() {
             rebuilt += out.rebuilt as usize;
         }
     }
-    assert!(times.len() >= 290);
+    assert!(
+        times.len() >= 145,
+        "expected at least 30 Hz across 300 simulated 60 Hz ticks, got {} frames",
+        times.len()
+    );
     times.sort();
     layouts.sort();
     composes.sort();
