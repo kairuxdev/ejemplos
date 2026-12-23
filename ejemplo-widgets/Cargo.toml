@@ -1,0 +1,13 @@
+[package]
+name = "ejemplo-widgets"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "ejemplo-widgets"
+path = "lib/main.rs"
+
+[dependencies]
+kairux = { path = "/home/andres/Desarrollo/KAIRUX/kairux" }
+tokio = { version = "1", features = ["full"] }
