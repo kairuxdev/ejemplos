@@ -6,7 +6,7 @@
         android:hasCode="true" android:extractNativeLibs="false">
         <activity android:name="org.kairux.host.ImeActivity"
             android:theme="@android:style/Theme.Material.NoActionBar"
-            android:configChanges="orientation|screenSize|density|keyboardHidden|screenLayout|smallestScreenSize"
+            android:configChanges="orientation|screenSize|density|keyboardHidden|screenLayout|smallestScreenSize|fontScale"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

@@ -8,7 +8,7 @@
         android:hasCode="true"
         android:extractNativeLibs="false">
         <activity android:name="org.kairux.host.ImeActivity"
-            android:configChanges="orientation|screenSize|density|keyboardHidden|screenLayout|smallestScreenSize"
+            android:configChanges="orientation|screenSize|density|keyboardHidden|screenLayout|smallestScreenSize|fontScale"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
