@@ -1279,7 +1279,7 @@ impl Application for App {
 
         let app_bar_title = self.section.label().to_string();
         let root = MaterialApp::new(&chosen).build(|theme| {
-            Scaffold::new(shell).app_bar(theme.styled_text(
+            Scaffold::new(shell).appbar(theme.styled_text(
                 app_bar_title,
                 theme.typography.title,
                 theme.colors.on_surface,

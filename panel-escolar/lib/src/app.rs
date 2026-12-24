@@ -113,17 +113,14 @@ impl Application for App {
                 .content_max_width(560)
                 .child(body)
                 .build();
-            let bar = AppBar::new()
-                .height(36)
-                .title(label(
-                    theme,
-                    "Colegio San José",
-                    20.0,
-                    INK,
-                    FontWeight::Bold,
-                ))
-                .build();
-            Scaffold::new(body).background(CANVAS).app_bar(bar)
+            let bar = AppBar::new().height(36).title(label(
+                theme,
+                "Colegio San José",
+                20.0,
+                INK,
+                FontWeight::Bold,
+            ));
+            Scaffold::new(body).background(CANVAS).appbar(bar)
         })
     }
 

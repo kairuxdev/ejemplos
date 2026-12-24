@@ -2018,7 +2018,7 @@ impl Application for App {
         let body = overlay_host(body, &viewport, overlay_views, OVERLAY_BARRIER_ID);
 
         MaterialApp::new(&theme).build(|theme| {
-            Scaffold::new(body).app_bar(theme.styled_text(
+            Scaffold::new(body).appbar(theme.styled_text(
                 "Discord Kairux",
                 theme.typography.title,
                 theme.colors.on_surface,

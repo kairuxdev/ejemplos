@@ -3,10 +3,10 @@
 // same builders as before; dynamic collections (`filters`,
 // `grid_row`) and the MaterialApp/Scaffold shell stay as
 // builder code because they compose already-built `View`s.
+use kairux::Transition;
 use kairux::prelude::*;
 use kairux::runtime::TickOutcome;
 use kairux::widgets::{AppBar, RgbImage};
-use kairux::Transition;
 use std::time::Duration;
 
 const INK: Color = Color(250, 243, 239);
@@ -237,11 +237,7 @@ impl App {
 
 impl Application for App {
     fn config(&self) -> std::io::Result<AppConfig> {
-        concat!(
-            "title = Brasa Cine\ntheme = dark\nfont = roboto\n",
-            ""
-        )
-        .parse()
+        concat!("title = Brasa Cine\ntheme = dark\nfont = roboto\n", "").parse()
     }
 
     fn build(&self, theme: &MaterialTheme) -> View {
@@ -296,11 +292,14 @@ impl Application for App {
                 }
             };
             let body = Column::new().stretch().child(scroll).child(footer).build();
-            let top = AppBar::new()
-                .height(29)
-                .title(label(theme, "Brasa Cine", 23.0, INK, FontWeight::Bold))
-                .build();
-            Scaffold::new(body).background(DARK).app_bar(top)
+            let top = AppBar::new().height(29).title(label(
+                theme,
+                "Brasa Cine",
+                23.0,
+                INK,
+                FontWeight::Bold,
+            ));
+            Scaffold::new(body).background(DARK).appbar(top)
         })
     }
 
@@ -377,7 +376,11 @@ fn save_button(app: &App, index: usize) -> View {
 fn filters(filter: Option<&'static str>) -> View {
     kairux::row_or_column([
         control(ButtonId(10), "Todas", filter.is_none()),
-        control(ButtonId(11), "Ciencia ficción", filter == Some("Ciencia ficción")),
+        control(
+            ButtonId(11),
+            "Ciencia ficción",
+            filter == Some("Ciencia ficción"),
+        ),
         control(ButtonId(12), "Suspenso", filter == Some("Suspenso")),
         control(ButtonId(13), "Aventura", filter == Some("Aventura")),
     ])

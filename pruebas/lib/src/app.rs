@@ -40,7 +40,7 @@ impl Application for App {
                 .child(theme.filled_tonal_button(INCREMENT, "Sumar"))
                  .child(theme.filled_tonal_button(RESE, "Restar"))
                 .build();
-            Scaffold::new(Center::new(content).build()).app_bar(theme.text("Pruebas"))
+            Scaffold::new(Center::new(content).build()).appbar(theme.text("Pruebas"))
         })
     }
 

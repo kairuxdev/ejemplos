@@ -836,7 +836,7 @@ impl Application for App {
             .build();
 
         MaterialApp::new(&chosen).build(|theme| {
-            Scaffold::new(body).app_bar(theme.styled_text(
+            Scaffold::new(body).appbar(theme.styled_text(
                 "Editor de Código",
                 theme.typography.title,
                 theme.colors.on_surface,
