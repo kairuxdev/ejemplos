@@ -44,47 +44,75 @@ use kairux::prelude::*;
 use kairux::runtime::TickOutcome;
 use store::Store;
 
-pub fn app() -> impl Application {
-    simulation(Arc::new(Store::open(storage::default_path())))
-}
-
-fn simulation(store: Arc<Store>) -> Simulation<impl Application> {
-    let services = bindings::AppBindings(store.clone());
-    let app = app! {
-        title: "Nivora",
-        theme: components::theme(),
-        initial_binding: services,
-        initial_route: routes::MISSIONS,
-        pages: routes::pages(),
-        unknown_route: routes::not_found,
-    };
-    Simulation { app, store }
-}
-
-/// Runs the clock of the store over the declared app. `app!` has no
-/// property for periodic work, so this adds the lifecycle hooks and
-/// leaves the rest to the app it wraps.
-struct Simulation<A> {
-    app: A,
+/// The app that the hosts start. Android needs a type with this name
+/// and a `new` without arguments.
+pub(crate) struct App {
+    pages: Box<dyn Pages>,
     store: Arc<Store>,
 }
 
-impl<A: Application> Application for Simulation<A> {
+impl App {
+    pub(crate) fn new() -> Self {
+        Self::with_store(Arc::new(Store::open(storage::default_path())))
+    }
+
+    fn with_store(store: Arc<Store>) -> Self {
+        let services = bindings::AppBindings(store.clone());
+        let pages = app! {
+            title: "Nivora",
+            theme: components::theme(),
+            initial_binding: services,
+            initial_route: routes::MISSIONS,
+            pages: routes::pages(),
+            unknown_route: routes::not_found,
+        };
+        Self {
+            pages: Box::new(pages),
+            store,
+        }
+    }
+}
+
+/// What `app!` declares, whose type has no name to store it by.
+trait Pages {
+    fn startup(&self) -> std::io::Result<AppConfig>;
+    fn register(&self, registry: &mut ServiceRegistry);
+    fn show(&self, theme: &MaterialTheme, ctx: &mut BuildContext) -> View;
+}
+
+impl<A: Application> Pages for A {
+    fn startup(&self) -> std::io::Result<AppConfig> {
+        Application::config(self)
+    }
+
+    fn register(&self, registry: &mut ServiceRegistry) {
+        Application::services(self, registry);
+    }
+
+    fn show(&self, theme: &MaterialTheme, ctx: &mut BuildContext) -> View {
+        self.build_with_context(theme, ctx)
+    }
+}
+
+/// `app!` has no property for periodic work, so this adds the clock of
+/// the store and the lifecycle hooks, and leaves the rest to the pages.
+impl Application for App {
     fn config(&self) -> std::io::Result<AppConfig> {
-        self.app.config()
+        self.pages.startup()
     }
 
     fn services(&self, registry: &mut ServiceRegistry) {
-        self.app.services(registry);
+        self.pages.register(registry);
     }
 
-    fn build(&self, theme: &MaterialTheme) -> View {
-        self.app.build(theme)
+    fn build(&self, _theme: &MaterialTheme) -> View {
+        // The hosts always build with a context.
+        Column::new().build()
     }
 
     fn build_with_context(&self, theme: &MaterialTheme, ctx: &mut BuildContext) -> View {
         self.store.set_reduced_motion(ctx.reduced_motion());
-        self.app.build_with_context(theme, ctx)
+        self.pages.show(theme, ctx)
     }
 
     fn wants_periodic_ticks(&self) -> bool {

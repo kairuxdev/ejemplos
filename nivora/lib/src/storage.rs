@@ -225,10 +225,24 @@ pub fn default_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("NIVORA_DATA") {
         return Some(PathBuf::from(path)).filter(|path| !path.as_os_str().is_empty());
     }
+    if cfg!(target_os = "android") {
+        return android_folder().map(|data| data.join("state.tsv"));
+    }
     folder("XDG_DATA_HOME")
         .or_else(|| folder("APPDATA"))
         .or_else(|| folder("HOME").map(|home| home.join(".local/share")))
         .map(|data| data.join("nivora/state.tsv"))
+}
+
+/// Private folder of the app. The process has the name of its package.
+fn android_folder() -> Option<PathBuf> {
+    let command = std::fs::read("/proc/self/cmdline").ok()?;
+    let package = std::str::from_utf8(command.split(|byte| *byte == 0).next()?).ok()?;
+    let valid = package.contains('.')
+        && package
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_'));
+    valid.then(|| PathBuf::from(format!("/data/data/{package}/files")))
 }
 
 /// Writes a new file and then swaps it in, so a crash halfway

@@ -52,8 +52,9 @@ Three patterns worth copying:
 - Pages observe signals of the store. What moves on every frame is
   observed inside `ctx.retained`, so a frame rebuilds a few small
   regions and never the page.
-- `app!` has no property for periodic work. `Simulation` in `app.rs`
-  wraps the declared app and adds `tick`, `on_pause` and `on_terminate`.
+- `app!` has no property for periodic work, and Android needs an app
+  type called `App`. `App` in `app.rs` holds what `app!` declares and
+  adds `tick`, `on_pause` and `on_terminate`.
 - Widgets that `ui!` does not know in full, such as `TextField` with a
   controlled error, are built with their builder and placed with
   `view(field) {}`.
@@ -75,5 +76,4 @@ NIVORA_SHOTS=/some/folder cargo test --release export_pages -- --ignored
 
 The tests use the app as a person would: they tap, type, wait for the
 arrivals and check what the screen says. The last command writes one
-image per page. Android is enabled in `kairux.toml`, but this version
-has only been run on Linux.
+image per page. This version has been run on Linux and on one Android 13 phone.

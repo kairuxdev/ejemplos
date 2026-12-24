@@ -9,20 +9,20 @@ use kairux::{AccessibilityRole, SemanticsNode};
 use std::time::Instant;
 
 /// The running app and what a person can do with it.
-struct Screen<A: Application> {
-    rt: Runtime<Simulation<A>>,
+struct Screen {
+    rt: Runtime<App>,
     store: Arc<Store>,
     now: Instant,
 }
 
 /// Tall enough to show every page without scrolling.
-fn open() -> Screen<impl Application> {
+fn open() -> Screen {
     open_at(1360, 2600, Store::in_memory())
 }
 
-fn open_at(width: usize, height: usize, store: Store) -> Screen<impl Application> {
+fn open_at(width: usize, height: usize, store: Store) -> Screen {
     let store = Arc::new(store);
-    let app = simulation(store.clone());
+    let app = App::with_store(store.clone());
     let mut config = app.config().unwrap();
     if std::env::var("NIVORA_BACKEND").as_deref() == Ok("cpu") {
         config = config.with_backend_preference(BackendPreference::Cpu);
@@ -37,7 +37,7 @@ fn open_at(width: usize, height: usize, store: Store) -> Screen<impl Application
     }
 }
 
-impl<A: Application> Screen<A> {
+impl Screen {
     fn refresh(&mut self) {
         self.rt.flush().unwrap();
         self.rt.render().unwrap();
@@ -533,7 +533,7 @@ fn animation_cost() {
 #[ignore = "exports the pages; set NIVORA_SHOTS to a folder"]
 fn export_pages() {
     let folder = std::path::PathBuf::from(std::env::var("NIVORA_SHOTS").unwrap());
-    let shot = |screen: &Screen<_>, name: &str| {
+    let shot = |screen: &Screen, name: &str| {
         let file = std::fs::File::create(folder.join(format!("{name}.ppm"))).unwrap();
         screen.rt.frame().write_ppm(file).unwrap();
     };
