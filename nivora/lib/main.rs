@@ -2,7 +2,7 @@
 mod app;
 
 fn main() -> std::io::Result<()> {
-    let app = kairux::App::new(app::App::new());
+    let app = kairux::App::new(app::app());
     #[cfg(target_os = "linux")]
     let app = match std::env::var("NIVORA_BACKEND").as_deref() {
         Ok("cpu") => app.backend(kairux::BackendPreference::Cpu),

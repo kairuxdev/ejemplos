@@ -9,13 +9,12 @@ platforms = ["linux", "android"]
 name = "nivora"
 title = "Nivora"
 package = "org.kairux.nivora"
-version = "0.0.0"
-description = "Interactive planetary simulation built with Kairux"
+version = "0.1.0"
+description = "Mission control for an interplanetary fleet, built with Kairux"
 [packages]
 # Packages used by the project (the same dependency declared in
-# Cargo.toml). The default is pinned to an exact Git revision;
-# KAIRUX_ROOT enables explicit local-checkout mode only.
-kairux = { version = "0.0.4", git = "https://github.com/kairuxdev/kairux.git", rev = "7bb5fe68cfad40b6e000c4a5ebc4f9b8891bdb5e" }
+# Cargo.toml): the framework checkout next to this repository.
+kairux = { version = "0.0.5", path = "../../kairux" }
 
 [assets]
 # Application assets: fonts, images, icons and logo.

@@ -5,7 +5,6 @@ version = 4
 [[package]]
 name = "kairux"
 version = "0.0.5"
-source = "git+https://github.com/kairuxdev/kairux.git?rev=4d04d94f5c18647de9b7948341303fae1edb31f0#4d04d94f5c18647de9b7948341303fae1edb31f0"
 dependencies = [
  "kairux-macros",
 ]
@@ -13,11 +12,10 @@ dependencies = [
 [[package]]
 name = "kairux-macros"
 version = "0.0.5"
-source = "git+https://github.com/kairuxdev/kairux.git?rev=4d04d94f5c18647de9b7948341303fae1edb31f0#4d04d94f5c18647de9b7948341303fae1edb31f0"
 
 [[package]]
 name = "nivora"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "kairux",
 ]

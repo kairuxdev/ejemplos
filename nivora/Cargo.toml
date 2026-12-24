@@ -1,7 +1,8 @@
 [package]
 name = "nivora"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 publish = false
 
 [[bin]]
@@ -9,7 +10,7 @@ name = "nivora"
 path = "lib/main.rs"
 
 [dependencies]
-kairux = { version = "0.0.5", git = "https://github.com/kairuxdev/kairux.git", rev = "4d04d94f5c18647de9b7948341303fae1edb31f0" }
+kairux = { path = "../../kairux" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-kairux = { version = "0.0.5", git = "https://github.com/kairuxdev/kairux.git", rev = "4d04d94f5c18647de9b7948341303fae1edb31f0", features = ["vulkan"] }
+kairux = { path = "../../kairux", features = ["vulkan"] }

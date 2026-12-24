@@ -1,4 +1,7 @@
-use super::{BG, CYAN, INK, WORLDS, World};
+//! Everything the app draws by hand: icons, planets and instruments.
+
+use super::components::{BG, CYAN, INK};
+use super::model::{Terrain, WORLDS, World};
 use kairux::prelude::*;
 use kairux::widgets::Custom;
 use kairux::{Brush, CustomPaint, GradientStop, Paint, PaintSink, PaintStyle, Path, Point, Rect};
@@ -36,8 +39,6 @@ pub(super) enum IconKind {
     Target,
     Layers,
     SignalBars,
-    ArrowRight,
-    Radio,
 }
 
 struct Icon {
@@ -108,39 +109,6 @@ impl CustomPaint for Icon {
                         Point::new(x, s * 0.85 - h),
                         &paint_stroke(self.color, (s * 0.11).max(1.6)),
                     );
-                }
-            }
-            IconKind::ArrowRight => {
-                canvas.draw_line(
-                    Point::new(s * 0.12, s * 0.5),
-                    Point::new(s * 0.84, s * 0.5),
-                    &paint_stroke(self.color, 1.8),
-                );
-                canvas.draw_line(
-                    Point::new(s * 0.62, s * 0.28),
-                    Point::new(s * 0.85, s * 0.5),
-                    &paint_stroke(self.color, 1.8),
-                );
-                canvas.draw_line(
-                    Point::new(s * 0.62, s * 0.72),
-                    Point::new(s * 0.85, s * 0.5),
-                    &paint_stroke(self.color, 1.8),
-                );
-            }
-            IconKind::Radio => {
-                canvas.draw_circle(c, s * 0.09, &paint_fill(self.color));
-                for r in [0.22f32, 0.36] {
-                    let mut arc = Path::new();
-                    for i in 0..=12 {
-                        let a = -0.9 + i as f32 / 12.0 * 1.8;
-                        let (x, y) = (c.x + s * r * a.sin(), c.y - s * r * a.cos());
-                        if i == 0 {
-                            arc.move_to(Point::new(x, y));
-                        } else {
-                            arc.line_to(Point::new(x, y));
-                        }
-                    }
-                    canvas.draw_path(&arc, &paint_stroke(self.color, 1.5));
                 }
             }
         }
@@ -230,6 +198,38 @@ fn fbm(p: [f32; 3], seed: u32, octaves: usize) -> f32 {
     sum / norm
 }
 
+/// Colored disc that stands for a world in lists.
+pub(super) struct WorldDisc {
+    pub(super) tint: Color,
+    pub(super) size: usize,
+}
+impl CustomPaint for WorldDisc {
+    fn measure(&self) -> (usize, usize) {
+        (self.size, self.size)
+    }
+    fn paint(&self, canvas: &mut dyn PaintSink) {
+        let r = self.size as f32 / 2.0;
+        let stop = |position, color| GradientStop {
+            position,
+            color,
+            alpha: 255,
+        };
+        let brush = Brush::RadialGradient {
+            center: Point::new(r * 0.65, r * 0.6),
+            radius: r * 1.5,
+            stops: vec![
+                stop(0.0, self.tint),
+                stop(1.0, mix_color(self.tint, BG, 0.85)),
+            ],
+        };
+        let paint = Paint {
+            brush,
+            ..Paint::default()
+        };
+        canvas.draw_circle(Point::new(r, r), r, &paint);
+    }
+}
+
 const TEX_W: usize = 768;
 const TEX_H: usize = 384;
 // One distinct raster frame per 30 Hz visual update for a 10 s revolution.
@@ -290,67 +290,6 @@ fn sample_texture_row(
     color
 }
 
-#[cfg(test)]
-mod texture_tests {
-    use super::{
-        SPIN_STEPS, WORLDS, orbit_visible, planet_raster, sample_texture, sample_texture_row,
-    };
-
-    #[test]
-    fn longitude_wraps_across_the_seam_and_latitude_clamps() {
-        let pixels = [0, 0, 0, 200, 100, 50, 20, 40, 60, 220, 140, 110];
-        assert_eq!(
-            sample_texture(&pixels, 2, 2, 0.0, 0.25),
-            [100.0, 50.0, 25.0]
-        );
-        assert_eq!(
-            sample_texture(&pixels, 2, 2, 1.0, 0.25),
-            [100.0, 50.0, 25.0]
-        );
-        assert_eq!(
-            sample_texture(&pixels, 2, 2, -0.25, -1.0),
-            [200.0, 100.0, 50.0]
-        );
-        assert_eq!(sample_texture(&pixels, 2, 2, 0.25, 2.0), [20.0, 40.0, 60.0]);
-        assert_eq!(
-            sample_texture_row(&pixels, 2, -0.5, 0, 0, 0.0),
-            [100.0, 50.0, 25.0]
-        );
-        assert_eq!(
-            sample_texture_row(&pixels, 2, 1.5, 0, 0, 0.0),
-            [100.0, 50.0, 25.0]
-        );
-    }
-
-    #[test]
-    fn orbit_occludes_far_arc_inside_sphere_and_keeps_front_arc() {
-        assert!(orbit_visible(1.0, 0.25));
-        assert!(!orbit_visible(1.0, 0.75));
-        assert!(orbit_visible(1.0, 0.0));
-    }
-
-    #[test]
-    #[ignore = "isolated raster benchmark; run in release mode with --ignored --nocapture"]
-    fn raster_cost() {
-        use std::time::Instant;
-        let unit = 0.52;
-        let _ = planet_raster(WORLDS[0], unit, 1.0, 0.0);
-        let mut timings = Vec::new();
-        for step in 0..=SPIN_STEPS {
-            let rotation = step as f32 / SPIN_STEPS as f32 * std::f32::consts::TAU;
-            let started = Instant::now();
-            let _ = planet_raster(WORLDS[0], unit, 1.0, rotation);
-            timings.push(started.elapsed().as_micros());
-        }
-        timings.sort_unstable();
-        println!(
-            "sphere raster 300 steps | median {} us p95 {} us",
-            timings[timings.len() / 2],
-            timings[timings.len() * 95 / 100]
-        );
-    }
-}
-
 fn mix_color(a: Color, b: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     Color(
@@ -372,10 +311,10 @@ fn ramp(stops: &[(f32, Color)], t: f32) -> Color {
     stops.last().unwrap().1
 }
 
-/// Per-world surface palette by normalized elevation.
-fn planet_color(world_index: usize, elevation: f32, moisture: f32, dir_y: f32) -> Color {
-    let base = match world_index {
-        0 => ramp(
+/// Surface palette by normalized elevation.
+fn planet_color(terrain: Terrain, elevation: f32, moisture: f32, dir_y: f32) -> Color {
+    let base = match terrain {
+        Terrain::Ocean => ramp(
             &[
                 (0.0, Color(18, 52, 96)),
                 (0.42, Color(32, 92, 148)),
@@ -386,7 +325,7 @@ fn planet_color(world_index: usize, elevation: f32, moisture: f32, dir_y: f32) -
             ],
             elevation,
         ),
-        1 => ramp(
+        Terrain::Desert => ramp(
             &[
                 (0.0, Color(74, 36, 22)),
                 (0.45, Color(148, 72, 40)),
@@ -395,7 +334,7 @@ fn planet_color(world_index: usize, elevation: f32, moisture: f32, dir_y: f32) -
             ],
             elevation,
         ),
-        _ => ramp(
+        Terrain::Rock => ramp(
             &[
                 (0.0, Color(58, 56, 68)),
                 (0.50, Color(102, 100, 116)),
@@ -405,8 +344,8 @@ fn planet_color(world_index: usize, elevation: f32, moisture: f32, dir_y: f32) -
             elevation,
         ),
     };
-    // Moisture darkens lowlands on the earth-like world.
-    let base = if world_index == 0 {
+    // Moisture darkens the lowlands of ocean worlds.
+    let base = if terrain == Terrain::Ocean {
         mix_color(base, Color(24, 64, 40), moisture * 0.35 * (1.0 - elevation))
     } else {
         base
@@ -434,7 +373,12 @@ fn world_texture(index: usize, tint: Color) -> std::sync::Arc<[u8]> {
             )
         })
         .collect();
-    let crater_strength = [0.35, 1.0, 1.3][index];
+    let terrain = WORLDS[index].terrain;
+    let crater_strength = match terrain {
+        Terrain::Ocean => 0.35,
+        Terrain::Desert => 1.0,
+        Terrain::Rock => 1.3,
+    };
     let mut texels = vec![0u8; TEX_W * TEX_H * 3];
     for py in 0..TEX_H {
         let v = (py as f32 + 0.5) / TEX_H as f32;
@@ -460,7 +404,7 @@ fn world_texture(index: usize, tint: Color) -> std::sync::Arc<[u8]> {
                 seed ^ 0x51ab,
                 3,
             );
-            let mut color = planet_color(index, elevation, moisture, dir[1]);
+            let mut color = planet_color(terrain, elevation, moisture, dir[1]);
             // Baked cloud band (rotates with the surface).
             let cloud_noise = fbm(
                 [dir[0] * 6.0 + 71.0, dir[1] * 6.0, dir[2] * 6.0],
@@ -984,16 +928,22 @@ impl CustomPaint for LandscapeArt {
     }
 }
 
+/// Signal on a scope. `strength` goes from noise (0) to a clean
+/// carrier (1).
 pub(super) struct WaveArt {
     pub(super) phase: f32,
+    pub(super) strength: f32,
+    pub(super) width: usize,
+    pub(super) height: usize,
 }
 impl CustomPaint for WaveArt {
     fn measure(&self) -> (usize, usize) {
-        (220, 96)
+        (self.width, self.height)
     }
     fn paint(&self, canvas: &mut dyn PaintSink) {
+        let (width, height) = (self.width as f32, self.height as f32);
         let corner = paint_stroke(rgba(Color(255, 255, 255), 120), 1.5);
-        let (x0, y0, x1, y1) = (14.0f32, 14.0f32, 206.0f32, 82.0f32);
+        let (x0, y0, x1, y1) = (14.0f32, 14.0f32, width - 14.0, height - 14.0);
         let l = 10.0f32;
         for &(cx, cy, dx, dy) in &[
             (x0, y0, 1.0, 1.0),
@@ -1004,18 +954,24 @@ impl CustomPaint for WaveArt {
             canvas.draw_line(Point::new(cx, cy), Point::new(cx + dx * l, cy), &corner);
             canvas.draw_line(Point::new(cx, cy), Point::new(cx, cy + dy * l), &corner);
         }
-        let mid = 48.0f32;
-        for i in 0..41 {
+        let (mid, limit) = (height / 2.0, height - 28.0);
+        let bars = ((width - 48.0) / 4.3).max(1.0) as usize;
+        let center = bars as f32 / 2.0;
+        let bar = paint_stroke(rgba(CYAN, 110 + (self.strength * 100.0) as u8), 2.0);
+        let step = (self.phase * 60.0) as i32;
+        for i in 0..bars {
             let fx = i as f32;
-            let env = (-((fx - 20.0) / 13.0).powi(2)).exp();
-            let v = (fx * 0.55 + self.phase * 2.0 * std::f32::consts::TAU).sin() * 0.6
+            let envelope = (-((fx - center) / (bars as f32 * 0.32)).powi(2)).exp();
+            let carrier = (fx * 0.55 + self.phase * 2.0 * std::f32::consts::TAU).sin() * 0.6
                 + (fx * 0.13 - self.phase * std::f32::consts::TAU).sin() * 0.4;
-            let h = (6.0 + env * (10.0 + v.abs() * 22.0)).min(34.0);
+            let noise = hash3(i as i32, step, 0, 7) * 0.3 * (1.0 - self.strength);
+            let level = envelope * (0.3 + carrier.abs() * 0.7) * self.strength + noise;
+            let h = (0.08 + level * 0.92).min(1.0) * limit;
             let x = 24.0 + fx * 4.3;
             canvas.draw_line(
                 Point::new(x, mid - h / 2.0),
                 Point::new(x, mid + h / 2.0),
-                &paint_stroke(rgba(CYAN, 210), 2.0),
+                &bar,
             );
         }
     }
@@ -1110,5 +1066,66 @@ impl CustomPaint for TrajectoryArt {
         );
         canvas.draw_circle(pos, 3.0, &paint_fill(CYAN));
         canvas.draw_circle(pos, 7.0, &paint_stroke(rgba(CYAN, 120), 1.0));
+    }
+}
+
+#[cfg(test)]
+mod texture_tests {
+    use super::{
+        SPIN_STEPS, WORLDS, orbit_visible, planet_raster, sample_texture, sample_texture_row,
+    };
+
+    #[test]
+    fn longitude_wraps_across_the_seam_and_latitude_clamps() {
+        let pixels = [0, 0, 0, 200, 100, 50, 20, 40, 60, 220, 140, 110];
+        assert_eq!(
+            sample_texture(&pixels, 2, 2, 0.0, 0.25),
+            [100.0, 50.0, 25.0]
+        );
+        assert_eq!(
+            sample_texture(&pixels, 2, 2, 1.0, 0.25),
+            [100.0, 50.0, 25.0]
+        );
+        assert_eq!(
+            sample_texture(&pixels, 2, 2, -0.25, -1.0),
+            [200.0, 100.0, 50.0]
+        );
+        assert_eq!(sample_texture(&pixels, 2, 2, 0.25, 2.0), [20.0, 40.0, 60.0]);
+        assert_eq!(
+            sample_texture_row(&pixels, 2, -0.5, 0, 0, 0.0),
+            [100.0, 50.0, 25.0]
+        );
+        assert_eq!(
+            sample_texture_row(&pixels, 2, 1.5, 0, 0, 0.0),
+            [100.0, 50.0, 25.0]
+        );
+    }
+
+    #[test]
+    fn orbit_occludes_far_arc_inside_sphere_and_keeps_front_arc() {
+        assert!(orbit_visible(1.0, 0.25));
+        assert!(!orbit_visible(1.0, 0.75));
+        assert!(orbit_visible(1.0, 0.0));
+    }
+
+    #[test]
+    #[ignore = "isolated raster benchmark; run in release mode with --ignored --nocapture"]
+    fn raster_cost() {
+        use std::time::Instant;
+        let unit = 0.52;
+        let _ = planet_raster(WORLDS[0], unit, 1.0, 0.0);
+        let mut timings = Vec::new();
+        for step in 0..=SPIN_STEPS {
+            let rotation = step as f32 / SPIN_STEPS as f32 * std::f32::consts::TAU;
+            let started = Instant::now();
+            let _ = planet_raster(WORLDS[0], unit, 1.0, rotation);
+            timings.push(started.elapsed().as_micros());
+        }
+        timings.sort_unstable();
+        println!(
+            "sphere raster 300 steps | median {} us p95 {} us",
+            timings[timings.len() / 2],
+            timings[timings.len() * 95 / 100]
+        );
     }
 }
