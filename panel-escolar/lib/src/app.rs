@@ -113,7 +113,7 @@ impl Application for App {
                 .content_max_width(560)
                 .child(body)
                 .build();
-            let bar = AppBar::new().height(36).title(label(
+            let bar = AppBar::new().height(64).title(label(
                 theme,
                 "Colegio San José",
                 20.0,

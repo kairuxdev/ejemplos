@@ -292,7 +292,7 @@ impl Application for App {
                 }
             };
             let body = Column::new().stretch().child(scroll).child(footer).build();
-            let top = AppBar::new().height(29).title(label(
+            let top = AppBar::new().title(label(
                 theme,
                 "Brasa Cine",
                 23.0,
