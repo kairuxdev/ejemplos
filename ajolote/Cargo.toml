@@ -1,0 +1,17 @@
+[package]
+name = "ajolote"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[[bin]]
+name = "ajolote"
+path = "lib/main.rs"
+
+[dependencies]
+kairux = { path = "../../kairux", features = ["vulkan"] }
+
+# The model is computed when the app starts.
+[profile.dev]
+opt-level = 2

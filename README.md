@@ -17,6 +17,7 @@ Most examples are independent Cargo crates that depend on the
 | Example | What it shows |
 |---|---|
 | `nivora/` | A complete app with the declarative API: mission control with `app!` routes, services and page bindings, forms, dialogs, search, saved state, a 3D system map and retained animations. See [Nivora](nivora/README.md). |
+| `ajolote/` | A 3D axolotl modeled, painted and animated by code alone: procedural meshes and textures, joints and poses, lights, a camera to drag and a model to tap. Needs Vulkan. See [Ajolote](ajolote/README.md). |
 | `proyecto-ejemplo/` | Minimal counter in the Flutter-style format: one `app!` block sets the title, light theme, `initial_route` and `pages` (`routes.rs` route table with `GetPage` entries, a page binding in `bindings.rs` and `Get` navigation); each page is a plain `Scaffold` with `title:` (its built-in `AppBar`), a centered `Card` body and responsive Sumar/Restar/Reiniciar buttons that keep the default cursor. The historical project (no `kairux.toml`), so the CLI does not restrict it by platforms. |
 | `widget-gallery/` | The **Widget Gallery**: interactive widget lab. The app (`GalleryApp`) lives in the `kairux` library (`lib/src/gallery/`); this crate is only the desktop launcher. It is also the app the Android host packages by default. |
 | `brasa-cine/` | Fictional movie catalog: scrolling list, `AppBar`, its own RGB images (`RgbImage`/`Image` cover), list ↔ detail navigation and tick animations. A project generated with `kairux new` (`android` + `linux` in its `kairux.toml`). |
