@@ -28,14 +28,14 @@ dependencies = [
 
 [[package]]
 name = "kairux"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "kairux-macros",
 ]
 
 [[package]]
 name = "kairux-macros"
-version = "0.0.5"
+version = "0.0.6"
 
 [[package]]
 name = "libc"
