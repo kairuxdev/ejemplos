@@ -14,7 +14,7 @@ description = "Mission control for an interplanetary fleet, built with Kairux"
 [packages]
 # Packages used by the project (the same dependency declared in
 # Cargo.toml): the framework checkout next to this repository.
-kairux = { version = "0.0.6", path = "../../kairux" }
+kairux = { version = "0.0.5", path = "../../kairux" }
 
 [assets]
 # Application assets: fonts, images, icons and logo.
